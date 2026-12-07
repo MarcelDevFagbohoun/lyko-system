@@ -181,6 +181,7 @@ async function createExpense(tenantId, userId, data, file) {
       const posting = await resolveExpensePosting(conn, {
         tenantId,
         propertyId: data.propertyId,
+        category: data.category,
         entryDate: data.expenseDate,
         categoryOperationType: operationType,
       });

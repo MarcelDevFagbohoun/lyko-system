@@ -76,6 +76,11 @@ const updateSettingsSchema = z.object({
     .optional()
     .transform((v) => (v === undefined ? undefined : v === true || v === 'true')),
 
+  // Charges locatives, étape 2 : les deux jours du cycle mensuel, réglables par entreprise
+  // (spécification du 2026-12-07). `0` = le dernier jour du mois, ce qui est le défaut du jour de relevé.
+  utilityInvoiceDay: z.coerce.number().int().min(1, 'Jour entre 1 et 31').max(31, 'Jour entre 1 et 31').optional(),
+  utilityReadingDay: z.coerce.number().int().min(0).max(31, 'Jour entre 0 (dernier jour du mois) et 31').optional(),
+
   // Charges SONEB/SBEE : part répercutée au locataire (le reste est gardé par l'entreprise comme frais de gestion).
   utilityPassThroughPercent: z.coerce.number().int().min(0).max(100).optional(),
   // Moment où la commission de l'entreprise est constatée : à l'encaissement du loyer ou au reversement au propriétaire.

@@ -124,6 +124,18 @@ const ACCOUNTS = [
     type: 'actif',
     note: "Créance sur le propriétaire : caution reçue d'un locataire (dette inscrite au 165) dont une partie a été remise au propriétaire. Elle se solde quand le propriétaire la rend, ou à la sortie du locataire. À VALIDER par l'expert-comptable.",
   },
+  {
+    code: '4674',
+    label: 'Charges locatives avancées par le cabinet (à récupérer)',
+    class: 4,
+    type: 'actif',
+    note:
+      "Charges locatives, étape 2 : facture SBEE/SONEB ou recharge d'un compteur GÉRÉ, payée par le cabinet puis "
+      + "récupérée chez les locataires d'après les relevés des décompteurs. Ni une charge du cabinet (ce n'est pas sa "
+      + "consommation), ni une avance au propriétaire (4671, qui réduirait son reversement du montant total). "
+      + "À VALIDER par l'expert-comptable, en même temps que la question de savoir si la récupération chez les "
+      + "locataires doit venir solder ce compte — réglage de règle, pas de code.",
+  },
   { code: '481', label: "Fournisseurs d'investissements", class: 4, type: 'passif', control: true },
   {
     code: '491',
@@ -709,6 +721,24 @@ const RULES = [
     lines: [
       { side: 'debit', account: '706', formula: 'pourcentage_variable', param: 'taux_commission_encaissement' },
       { side: 'debit', role: 'tiers_proprietaire', formula: 'montant_moins_pourcentage', param: 'taux_commission_encaissement' },
+      { side: 'credit', role: 'tresorerie_ou_fournisseur', formula: 'montant_total' },
+    ],
+  },
+  {
+    // Charges locatives, étape 2 : le cabinet AVANCE la facture de la régie (ou la recharge) sur un compteur
+    // géré, puis la récupère chez les locataires. Volontairement une règle à part des catégories de dépense
+    // ci-dessous (qui débitent une charge 6X) ET de `depense_bien_proprietaire` (qui débite le propriétaire) :
+    // c'est une créance récupérable, pas une charge. Voir le compte 4674 et la migration 156.
+    operation_type: 'depense_charges_locatives',
+    label: "Facture régie / recharge d'un compteur géré (avance à récupérer)",
+    journal: 'OD',
+    narration_template: 'Charges locatives — {libelle}',
+    note:
+      "À VALIDER : la récupération chez les locataires passe par `charge_locative_encaissee` (inchangée), qui "
+      + "crédite le compte locataire. Un expert-comptable peut préférer qu'elle solde le 4674 — réglable depuis "
+      + 'Comptabilité avancée → Règles comptables.',
+    lines: [
+      { side: 'debit', account: '4674', formula: 'montant_total' },
       { side: 'credit', role: 'tresorerie_ou_fournisseur', formula: 'montant_total' },
     ],
   },

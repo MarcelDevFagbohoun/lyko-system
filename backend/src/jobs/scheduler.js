@@ -24,6 +24,7 @@ const { runDailyArrearsDigest } = require('./dailyArrearsDigest');
 const { runBalanceAlertJob } = require('./balanceAlertJob');
 const { runClosingReminderJob } = require('./closingReminderJob');
 const { runUtilityAlertsJob } = require('./utilityAlertsJob');
+const { runUtilityMeterCycleJob } = require('./utilityMeterCycleJob');
 const { runAssistantPurgeJob } = require('./assistantPurgeJob');
 const { runFiscalYearExpiryJob } = require('./fiscalYearExpiryJob');
 const { runSubscriptionJob, runSubscriptionReconciliation } = require('./subscriptionJob');
@@ -61,6 +62,10 @@ function startScheduler() {
   cron.schedule('10 7 * * *', runSafely('rappel de clôture mensuelle', runClosingReminderJob));
   // 07h20 chaque jour — alertes du suivi des charges SONEB/SBEE.
   cron.schedule('20 7 * * *', runSafely('alertes du suivi des charges SONEB/SBEE', runUtilityAlertsJob));
+  // 07h25 chaque jour — rappels du cycle des compteurs gérés (charges locatives, étape 2) : le job
+  // ne notifie QUE les entreprises dont c'est le jour de facture ou le jour de relevé, chacun
+  // réglable (`tenants.utility_invoice_day` / `utility_reading_day`).
+  cron.schedule('25 7 * * *', runSafely('rappels du cycle des charges locatives', runUtilityMeterCycleJob));
   // 03h00 chaque jour, heure creuse — purge des conversations de l'assistant IA (complète la purge opportuniste).
   cron.schedule('0 3 * * *', runSafely("purge des conversations de l'assistant IA", runAssistantPurgeJob));
   // 07h15 chaque jour — rappel de fin d'exercice comptable (module SYSCOHADA).
@@ -76,7 +81,7 @@ function startScheduler() {
   // Toutes les heures — inscriptions jamais vérifiées après 24h : nettoyage.
   cron.schedule('0 * * * *', runSafely('nettoyage des inscriptions abandonnées', runRegistrationCleanupJob));
 
-  logger.info('Tâches planifiées (node-cron) démarrées : 12 tâches actives');
+  logger.info('Tâches planifiées (node-cron) démarrées : 13 tâches actives');
 }
 
 module.exports = { startScheduler };

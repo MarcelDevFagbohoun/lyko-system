@@ -70,6 +70,11 @@ function toPublicSettings(tenant) {
     // cabinet — contrairement à la quittance/au reçu d'entrée, réglables employé par employé (voir
     // `showPaidStamp` sur /api/auth/me). Par défaut activé.
     showPaidStampCharges: tenant.show_paid_stamp_charges === undefined ? true : !!tenant.show_paid_stamp_charges,
+    // Charges locatives, étape 2 : le jour où l'on saisit les factures de la régie et le jour de
+    // relevé des décompteurs (`0` = le dernier jour du mois). Les deux pilotent les rappels
+    // quotidiens (`jobs/utilityMeterCycleJob.js`).
+    utilityInvoiceDay: Number(tenant.utility_invoice_day ?? 25),
+    utilityReadingDay: Number(tenant.utility_reading_day ?? 0),
     // Réglages comptables à effet sur les soldes, valables avec ou sans comptabilité avancée.
     utilityPassThroughPercent: Number(tenant.gl_utility_passthrough_percent ?? 100),
     commissionTiming: tenant.gl_commission_timing ?? 'encaissement',
@@ -213,6 +218,15 @@ router.patch(
       if (data.depositPeintureEnabled !== undefined) {
         fields.push('deposit_peinture_enabled = :depositPeintureEnabled');
         params.depositPeintureEnabled = data.depositPeintureEnabled;
+      }
+
+      if (data.utilityInvoiceDay !== undefined) {
+        fields.push('utility_invoice_day = :utilityInvoiceDay');
+        params.utilityInvoiceDay = data.utilityInvoiceDay;
+      }
+      if (data.utilityReadingDay !== undefined) {
+        fields.push('utility_reading_day = :utilityReadingDay');
+        params.utilityReadingDay = data.utilityReadingDay;
       }
 
       if (data.utilityPassThroughPercent !== undefined) {

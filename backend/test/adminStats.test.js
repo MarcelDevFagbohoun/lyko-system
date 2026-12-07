@@ -13,10 +13,18 @@ const { hashPassword } = require('../src/utils/password');
 let fx; let server; let base; let adminId; let adminToken; let adminEmail;
 const adHdr = () => ({ Authorization: `Bearer ${adminToken}` });
 const stats = async (q = '') => (await fetch(`${base}/api/admin/stats${q}`, { headers: adHdr() })).json();
+/**
+ * Test rendu indépendant du fuseau du SERVEUR MySQL (échec constaté le 2026-12-07, machine réglée en
+ * WAT) : `services/adminStats.js` lit toutes ses dates en heure du Bénin via `DATE_ADD(col, INTERVAL
+ * 1 HOUR)`, c'est-à-dire en supposant des valeurs UTC. Un `NOW()` sur une base réglée en WAT écrivait
+ * donc une heure déjà décalée, que le service décalait une seconde fois — un paiement enregistré
+ * après 23h tombait « demain » et sortait du cumul du jour. `UTC_TIMESTAMP()` est ce que le service
+ * attend, et c'est déjà ce qu'utilise `MID_PREV` plus bas.
+ */
 async function addPayment({ status, amount, planKey = 'pro', kind = 'purchase', reason = null, paidAt = null, createdAt = null }) {
   await pool.query(
     `INSERT INTO subscription_payments (tenant_id, reference, plan_key, months, kind, amount, status, failure_reason, paid_at, created_at)
-     VALUES (:t, :r, :p, 1, :k, :a, :s, :fr, ${paidAt ? 'NOW()' : 'NULL'}, ${createdAt || 'NOW()'})`,
+     VALUES (:t, :r, :p, 1, :k, :a, :s, :fr, ${paidAt ? 'UTC_TIMESTAMP()' : 'NULL'}, ${createdAt || 'UTC_TIMESTAMP()'})`,
     { t: fx.tenantId, r: crypto.randomBytes(16).toString('hex'), p: planKey, k: kind, a: amount, s: status, fr: reason },
   );
 }

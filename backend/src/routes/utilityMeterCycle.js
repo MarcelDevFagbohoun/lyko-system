@@ -1,0 +1,178 @@
+'use strict';
+
+/**
+ * Charges locatives, étape 2/5 : le cycle mensuel des compteurs gérés (spécification du 2026-12-07).
+ *
+ *   GET    /api/charges-cycle/:month                         → l'onglet « À faire » du mois, tous biens
+ *   GET    /api/charges-cycle/:month/properties/:propertyId   → le mois d'un bien, compteur par compteur
+ *   GET    /api/meters/:meterId/history                       → factures et relevés passés d'un compteur
+ *   GET    /api/meters/:meterId/next-reading?month=AAAA-MM     → préremplissage du prochain relevé
+ *   POST   /api/meters/:meterId/invoices                      → facture de la régie ou recharge
+ *   PATCH  /api/meter-invoices/:invoiceId                     → corriger avant règlement
+ *   POST   /api/meter-invoices/:invoiceId/pay                 → régler (crée la dépense du bien)
+ *   DELETE /api/meter-invoices/:invoiceId                     → erreur de saisie seulement
+ *   POST   /api/meters/:meterId/readings                      → relevé d'un décompteur (crée la facture locataire)
+ *   DELETE /api/meter-readings/:readingId                     → erreur de saisie seulement
+ *
+ * Mêmes garde-fous que l'étape 1 : module activé, permission `charges` en lecture,
+ * `charges_enregistrer` pour tout ce qui écrit, portefeuille de l'agent respecté.
+ */
+
+const { Router } = require('express');
+const multer = require('multer');
+const { ApiError } = require('../middleware/error');
+const { requireAuth, requirePermission } = require('../middleware/auth');
+const { requireChargesEnabled } = require('../middleware/chargesModule');
+const { resolvePropertyScope } = require('../services/scope');
+const cycle = require('../services/utilityMeterCycle');
+const {
+  recordInvoiceSchema,
+  updateInvoiceSchema,
+  payInvoiceSchema,
+  recordReadingSchema,
+  deleteReadingSchema,
+} = require('../validators/utilityMeterCycle');
+const logger = require('../utils/logger');
+
+const router = Router();
+router.use(requireAuth, requireChargesEnabled, requirePermission('charges'));
+router.use((req, res, next) => (['GET', 'HEAD', 'OPTIONS'].includes(req.method) ? next() : requirePermission('charges_enregistrer')(req, res, next)));
+
+// Une facture de régie est le plus souvent un PDF ; la photo d'un relevé, toujours une image.
+const EXT_BY_MIME = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'application/pdf': 'pdf' };
+const makeUpload = (allowPdf, label) =>
+  multer({
+    storage: multer.memoryStorage(),
+    limits: { fileSize: 5 * 1024 * 1024, files: 1 },
+    fileFilter: (req, file, cb) => {
+      const ext = EXT_BY_MIME[file.mimetype];
+      if (!ext || (!allowPdf && ext === 'pdf')) {
+        return cb(new ApiError(400, `${label} : formats acceptés ${allowPdf ? 'PNG, JPEG, WEBP, PDF' : 'PNG, JPEG, WEBP'} (5 Mo max)`));
+      }
+      cb(null, true);
+    },
+  });
+const uploadInvoice = makeUpload(true, 'Facture');
+const uploadPhoto = makeUpload(false, 'Photo du compteur');
+
+const intParam = (value, label) => {
+  const n = Number(value);
+  if (!Number.isInteger(n) || n <= 0) throw new ApiError(400, `${label} invalide`);
+  return n;
+};
+const parse = (schema, body) => {
+  const parsed = schema.safeParse(body);
+  if (!parsed.success) throw new ApiError(400, 'Formulaire invalide', parsed.error.flatten().fieldErrors);
+  return parsed.data;
+};
+
+// ── Lecture ──────────────────────────────────────────────────────────────
+
+router.get('/charges-cycle/:month', async (req, res, next) => {
+  try {
+    const scopeAgentId = await resolvePropertyScope(req.user);
+    res.json(await cycle.getMonthTodo(req.user.tenantId, scopeAgentId, req.params.month));
+  } catch (err) { next(err); }
+});
+
+router.get('/charges-cycle/:month/properties/:propertyId', async (req, res, next) => {
+  try {
+    const propertyId = intParam(req.params.propertyId, 'Identifiant du bien');
+    const scopeAgentId = await resolvePropertyScope(req.user);
+    res.json(await cycle.getPropertyMonth(req.user.tenantId, scopeAgentId, propertyId, req.params.month));
+  } catch (err) { next(err); }
+});
+
+router.get('/meters/:meterId/history', async (req, res, next) => {
+  try {
+    const meterId = intParam(req.params.meterId, 'Identifiant du compteur');
+    const scopeAgentId = await resolvePropertyScope(req.user);
+    const limit = req.query.limit ? intParam(req.query.limit, 'Limite') : undefined;
+    res.json(await cycle.getMeterHistory(req.user.tenantId, scopeAgentId, meterId, { limit }));
+  } catch (err) { next(err); }
+});
+
+router.get('/meters/:meterId/next-reading', async (req, res, next) => {
+  try {
+    const meterId = intParam(req.params.meterId, 'Identifiant du compteur');
+    const scopeAgentId = await resolvePropertyScope(req.user);
+    res.json(await cycle.getReadingContext(req.user.tenantId, scopeAgentId, meterId, String(req.query.month || '')));
+  } catch (err) { next(err); }
+});
+
+// ── Factures de la régie et recharges ────────────────────────────────────
+
+router.post('/meters/:meterId/invoices', uploadInvoice.single('document'), async (req, res, next) => {
+  try {
+    const meterId = intParam(req.params.meterId, 'Identifiant du compteur');
+    const data = parse(recordInvoiceSchema, req.body);
+    const scopeAgentId = await resolvePropertyScope(req.user);
+    const invoice = await cycle.recordInvoice(req.user.tenantId, req.user.id, scopeAgentId, meterId, data, req.file);
+    logger.info('Facture de régie enregistrée', {
+      tenantId: req.user.tenantId, meterId, invoiceId: invoice.id, docType: invoice.docType, amount: invoice.amount, by: req.user.id,
+    });
+    res.status(201).json({ invoice });
+  } catch (err) { next(err); }
+});
+
+router.patch('/meter-invoices/:invoiceId', async (req, res, next) => {
+  try {
+    const invoiceId = intParam(req.params.invoiceId, 'Identifiant de la facture');
+    const data = parse(updateInvoiceSchema, req.body);
+    const scopeAgentId = await resolvePropertyScope(req.user);
+    const invoice = await cycle.updateInvoice(req.user.tenantId, scopeAgentId, invoiceId, data);
+    logger.info('Facture de régie corrigée', { tenantId: req.user.tenantId, invoiceId, by: req.user.id });
+    res.json({ invoice });
+  } catch (err) { next(err); }
+});
+
+router.post('/meter-invoices/:invoiceId/pay', async (req, res, next) => {
+  try {
+    const invoiceId = intParam(req.params.invoiceId, 'Identifiant de la facture');
+    const data = parse(payInvoiceSchema, req.body);
+    const scopeAgentId = await resolvePropertyScope(req.user);
+    const invoice = await cycle.payInvoice(req.user.tenantId, req.user.id, scopeAgentId, invoiceId, data);
+    logger.info('Facture de régie réglée', {
+      tenantId: req.user.tenantId, invoiceId, expenseId: invoice.expenseId, amount: invoice.amount, by: req.user.id,
+    });
+    res.json({ invoice });
+  } catch (err) { next(err); }
+});
+
+router.delete('/meter-invoices/:invoiceId', async (req, res, next) => {
+  try {
+    const invoiceId = intParam(req.params.invoiceId, 'Identifiant de la facture');
+    const scopeAgentId = await resolvePropertyScope(req.user);
+    await cycle.deleteInvoice(req.user.tenantId, scopeAgentId, invoiceId);
+    logger.info('Facture de régie supprimée', { tenantId: req.user.tenantId, invoiceId, by: req.user.id });
+    res.status(204).end();
+  } catch (err) { next(err); }
+});
+
+// ── Relevés des décompteurs ──────────────────────────────────────────────
+
+router.post('/meters/:meterId/readings', uploadPhoto.single('photo'), async (req, res, next) => {
+  try {
+    const meterId = intParam(req.params.meterId, 'Identifiant du compteur');
+    const data = parse(recordReadingSchema, req.body);
+    const scopeAgentId = await resolvePropertyScope(req.user);
+    const reading = await cycle.recordReading(req.user.tenantId, req.user.id, scopeAgentId, meterId, data, req.file);
+    logger.info('Relevé de décompteur enregistré', {
+      tenantId: req.user.tenantId, meterId, readingId: reading.id, chargeId: reading.chargeId, amount: reading.amount, by: req.user.id,
+    });
+    res.status(201).json({ reading });
+  } catch (err) { next(err); }
+});
+
+router.delete('/meter-readings/:readingId', async (req, res, next) => {
+  try {
+    const readingId = intParam(req.params.readingId, 'Identifiant du relevé');
+    const { reason } = parse(deleteReadingSchema, req.body ?? {});
+    const scopeAgentId = await resolvePropertyScope(req.user);
+    const result = await cycle.deleteReading(req.user.tenantId, req.user.id, scopeAgentId, readingId, reason);
+    logger.info('Relevé de décompteur supprimé', { tenantId: req.user.tenantId, readingId, ...result, by: req.user.id });
+    res.status(204).end();
+  } catch (err) { next(err); }
+});
+
+module.exports = router;

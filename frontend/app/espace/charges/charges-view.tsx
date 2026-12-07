@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Droplets, Zap, Plus, Search, Check, Trash2, Pencil, Lock, Gauge, Scale, X } from "lucide-react";
+import { Droplets, Zap, Plus, Search, Check, Trash2, Pencil, Lock, Gauge, Scale, X, ClipboardList } from "lucide-react";
 import { useAuth } from "@/lib/auth/auth-context";
 import {
   listCharges,
@@ -151,6 +151,14 @@ function ChargesContent() {
             <p className="text-body-md text-ink-soft">Factures d&apos;eau et d&apos;électricité à la charge des locataires.</p>
           </div>
           <div className="flex w-fit flex-wrap gap-2">
+            {/* Charges locatives, étape 2 : le travail du mois (factures de la régie, relevés des
+                décompteurs) — mis en premier, c'est l'écran du matin. */}
+            <Link href="/espace/charges/a-faire">
+              <Button variant="secondary">
+                <ClipboardList size={18} />
+                À faire ce mois-ci
+              </Button>
+            </Link>
             <Link href="/espace/charges/point">
               <Button variant="secondary">
                 <Scale size={18} />

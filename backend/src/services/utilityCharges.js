@@ -625,6 +625,9 @@ async function createPaymentLink(tenantId, userId, id, scopeAgentId) {
 
 module.exports = {
   loadCharge,
+  // Réutilisé par le cycle mensuel des compteurs (charges locatives, étape 2) : un relevé de
+  // décompteur ne doit jamais créer une 2e facture là où l'ancien cycle en a déjà posé une.
+  assertNoDuplicatePeriod,
   recordUtilityPayment,
   getChargeRow,
   getPreviousReadingEnd,

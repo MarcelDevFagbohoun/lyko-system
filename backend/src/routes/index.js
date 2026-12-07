@@ -147,6 +147,8 @@ router.use(utilityReadingRoutes);
 // Charges locatives, étape 1/5 : parc de compteurs et décompteurs — routes /properties/:id/meters
 // et /meters/*, montées à la racine de /api comme ci-dessus (permission `charges`).
 router.use(require('./utilityMeters'));
+// Charges locatives, étape 2 : le cycle mensuel (factures de la régie, recharges, relevés).
+router.use(require('./utilityMeterCycle'));
 router.use('/settings', settingsRoutes);
 router.use('/dashboard', dashboardRoutes);
 // Notifications push navigateur : tous rôles connectés (chacun gère l'abonnement de son appareil).

@@ -61,6 +61,15 @@ const SCOPED_CATEGORIES = {
     });
     return row ? row.agent_id : undefined; // undefined = Bien introuvable dans ce tenant
   },
+  // tenants/<tenantId>/utility-meters/<propertyId>/… (factures de régie et photos de relevés —
+  // charges locatives, étape 2 : rangées par Bien précisément pour hériter de son périmètre agent).
+  'utility-meters': async (tenantId, propertyId) => {
+    const [[row]] = await pool.query('SELECT agent_id FROM properties WHERE id = :id AND tenant_id = :tenantId LIMIT 1', {
+      id: propertyId,
+      tenantId,
+    });
+    return row ? row.agent_id : undefined;
+  },
   // tenants/<tenantId>/inspections/<leaseId>/… (états des lieux, rattachés à un bail, pas à un Bien directement)
   inspections: async (tenantId, leaseId) => {
     const [[row]] = await pool.query(

@@ -75,6 +75,10 @@ function ParametresContent() {
   // tout le cabinet, ce reçu n'étant rattaché à aucun employé en particulier (contrairement à la
   // quittance/au reçu d'entrée, réglables employé par employé dans « Mon compte »).
   const [showPaidStampCharges, setShowPaidStampCharges] = React.useState(true);
+  // Charges locatives, étape 2 : les deux jours du cycle mensuel. `0` pour le jour de relevé signifie
+  // « le dernier jour du mois », qui est le défaut demandé par la spécification.
+  const [utilityInvoiceDay, setUtilityInvoiceDay] = React.useState("25");
+  const [utilityReadingDay, setUtilityReadingDay] = React.useState("0");
   const [depositSbeeEnabled, setDepositSbeeEnabled] = React.useState(false);
   const [depositSonebEnabled, setDepositSonebEnabled] = React.useState(false);
   const [depositPeintureEnabled, setDepositPeintureEnabled] = React.useState(false);
@@ -106,6 +110,8 @@ function ParametresContent() {
         setDefaultEntryProration(res.settings.defaultEntryProration);
         setChargesEnabled(res.settings.chargesEnabled !== false);
         setShowPaidStampCharges(res.settings.showPaidStampCharges !== false);
+        setUtilityInvoiceDay(String(res.settings.utilityInvoiceDay ?? 25));
+        setUtilityReadingDay(String(res.settings.utilityReadingDay ?? 0));
         setDepositSbeeEnabled(res.settings.depositSbeeEnabled);
         setDepositSonebEnabled(res.settings.depositSonebEnabled);
         setDepositPeintureEnabled(res.settings.depositPeintureEnabled);
@@ -148,6 +154,8 @@ function ParametresContent() {
         defaultEntryProration,
         chargesEnabled,
         showPaidStampCharges,
+        utilityInvoiceDay: Number(utilityInvoiceDay) || 25,
+        utilityReadingDay: utilityReadingDay === "" ? 0 : Number(utilityReadingDay),
         depositSbeeEnabled,
         depositSonebEnabled,
         depositPeintureEnabled,
@@ -490,6 +498,36 @@ function ParametresContent() {
                   onChange={(e) => setUtilityPassThroughPercent(e.target.value.replace(/\D/g, "").slice(0, 3))}
                 />
               </Field>
+
+              {/* Charges locatives, étape 2 : les deux rappels du mois, réglables par entreprise. */}
+              <div className="grid grid-cols-1 gap-4 border-t border-border pt-4 sm:grid-cols-2">
+                <Field
+                  label="Jour de saisie des factures"
+                  htmlFor="utilityInvoiceDay"
+                  hint="Jour du mois où l'équipe est rappelée de saisir les factures SBEE/SONEB des compteurs gérés."
+                >
+                  <Input
+                    id="utilityInvoiceDay"
+                    inputMode="numeric"
+                    className="max-w-[8rem]"
+                    value={utilityInvoiceDay}
+                    onChange={(e) => setUtilityInvoiceDay(e.target.value.replace(/\D/g, "").slice(0, 2))}
+                  />
+                </Field>
+                <Field
+                  label="Jour de relevé des décompteurs"
+                  htmlFor="utilityReadingDay"
+                  hint="0 = le dernier jour du mois. Un jour au-delà de la fin du mois tombe sur le dernier jour."
+                >
+                  <Input
+                    id="utilityReadingDay"
+                    inputMode="numeric"
+                    className="max-w-[8rem]"
+                    value={utilityReadingDay}
+                    onChange={(e) => setUtilityReadingDay(e.target.value.replace(/\D/g, "").slice(0, 2))}
+                  />
+                </Field>
+              </div>
             </CardContent>
           </Card>
 

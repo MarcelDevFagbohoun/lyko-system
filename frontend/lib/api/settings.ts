@@ -35,6 +35,10 @@ export type TenantSettings = {
   showPaidStampCharges: boolean;
   /** Part des charges SONEB/SBEE répercutée au locataire (le reste est gardé comme frais de gestion). */
   utilityPassThroughPercent: number;
+  /** Charges locatives, étape 2 : jour du mois où l'équipe saisit les factures de la régie. */
+  utilityInvoiceDay: number;
+  /** Jour de relevé des décompteurs ; `0` = le dernier jour du mois. */
+  utilityReadingDay: number;
   /** Moment où la commission de l'entreprise est constatée. */
   commissionTiming: "encaissement" | "reversement";
   /** Seuil d'alerte sur les grosses dépenses (FCFA), null = aucune alerte. */
@@ -75,6 +79,9 @@ export function updateSettings(
     chargesEnabled?: boolean;
     showPaidStampCharges?: boolean;
     utilityPassThroughPercent?: number;
+    utilityInvoiceDay?: number;
+    /** `0` = le dernier jour du mois. */
+    utilityReadingDay?: number;
     commissionTiming?: "encaissement" | "reversement";
     /** null = supprimer le seuil. */
     expenseAlertThreshold?: number | null;
@@ -107,6 +114,8 @@ export function updateSettings(
   if (input.chargesEnabled !== undefined) fd.append("chargesEnabled", String(input.chargesEnabled));
   if (input.showPaidStampCharges !== undefined) fd.append("showPaidStampCharges", String(input.showPaidStampCharges));
   if (input.utilityPassThroughPercent !== undefined) fd.append("utilityPassThroughPercent", String(input.utilityPassThroughPercent));
+  if (input.utilityInvoiceDay !== undefined) fd.append("utilityInvoiceDay", String(input.utilityInvoiceDay));
+  if (input.utilityReadingDay !== undefined) fd.append("utilityReadingDay", String(input.utilityReadingDay));
   if (input.commissionTiming !== undefined) fd.append("commissionTiming", input.commissionTiming);
   if (input.expenseAlertThreshold !== undefined) fd.append("expenseAlertThreshold", input.expenseAlertThreshold === null ? "" : String(input.expenseAlertThreshold));
   if (input.leaseContractTemplate !== undefined) fd.append("leaseContractTemplate", input.leaseContractTemplate ?? "");

@@ -48,6 +48,7 @@ const GL_OPERATION_TYPES = [
   'depense_taxes',
   'depense_autre',
   'depense_bien_proprietaire',
+  'depense_charges_locatives',
   'immobilisation_informatique_acquise',
   'immobilisation_mobilier_acquise',
   'immobilisation_transport_acquise',
@@ -103,6 +104,8 @@ const EXPENSE_CATEGORY_TO_OPERATION_TYPE = {
   communication: 'depense_communication',
   marketing: 'depense_marketing',
   taxes: 'depense_taxes',
+  // Avance récupérable sur un compteur géré (charges locatives, étape 2) — voir le compte 4674.
+  charges_locatives: 'depense_charges_locatives',
   autre: 'depense_autre',
 };
 

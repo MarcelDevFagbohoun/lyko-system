@@ -233,6 +233,7 @@ async function backfillHistoricalEntries(pool, tenantId, { fromDate, createdBy }
     const posting = await resolveExpensePosting(pool, {
       tenantId,
       propertyId: e.property_id,
+      category: e.category,
       entryDate: isoDate(e.expense_date),
       categoryOperationType: operationType,
     });
