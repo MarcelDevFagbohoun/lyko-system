@@ -1,0 +1,67 @@
+'use strict';
+
+/**
+ * Charges locatives, étape 1/5 : validation des compteurs et décompteurs (spécification du
+ * 2026-12-07). Ce fichier ne vérifie que la FORME des valeurs reçues ; les règles qui dépendent de
+ * la base (le parent est bien du même bien, le numéro n'est pas déjà pris, un décompteur a un
+ * prix…) vivent dans `services/utilityMeters.js`, pour qu'elles s'appliquent de la même façon à la
+ * création, à la modification et au remplacement.
+ */
+
+const { z } = require('zod');
+const {
+  UTILITY_TYPE_KEYS,
+  METER_KIND_KEYS,
+  PAYMENT_MODE_KEYS,
+  BILLING_OWNER_KEYS,
+  VARIANCE_BEARER_KEYS,
+  VARIANCE_SPLIT_KEYS,
+} = require('../constants/utilityMeters');
+
+const optionalText = (max) =>
+  z.string().trim().max(max).optional().nullable().transform((v) => (v ? v : null));
+
+// Les index acceptent les décimales : l'eau se relève en m³ avec des fractions.
+const indexSchema = z.coerce.number().min(0, "L'index ne peut pas être négatif").max(99_999_999);
+const priceSchema = z.coerce.number().min(0).max(1_000_000);
+const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date invalide (AAAA-MM-JJ)');
+const idSchema = z.coerce.number().int().positive();
+
+const meterFields = {
+  unitId: idSchema.optional().nullable(),
+  paymentMode: z.enum(PAYMENT_MODE_KEYS).optional().nullable(),
+  billingOwner: z.enum(BILLING_OWNER_KEYS).optional().nullable(),
+  parentMeterId: idSchema.optional().nullable(),
+  unitPrice: priceSchema.optional().nullable(),
+  // Le numéro peut manquer à la reprise d'un parc existant : il reste à compléter, sans bloquer.
+  meterNumber: optionalText(50),
+  startIndex: indexSchema.default(0),
+  startIndexDate: dateSchema,
+  defaultVarianceBearer: z.enum(VARIANCE_BEARER_KEYS).optional().nullable(),
+  defaultVarianceSplit: z.enum(VARIANCE_SPLIT_KEYS).optional().nullable(),
+  notes: optionalText(255),
+};
+
+const createMeterSchema = z.object({
+  utilityType: z.enum(UTILITY_TYPE_KEYS, { errorMap: () => ({ message: "Choisissez l'énergie : électricité (SBEE) ou eau (SONEB)" }) }),
+  kind: z.enum(METER_KIND_KEYS, { errorMap: () => ({ message: 'Choisissez : compteur ou décompteur' }) }),
+  ...meterFields,
+});
+
+// L'énergie et le type ne se modifient jamais après coup (voir `updateMeter`).
+const updateMeterSchema = z.object(meterFields);
+
+const replaceMeterSchema = z.object({
+  replacedAt: dateSchema,
+  meterNumber: optionalText(50),
+  startIndex: indexSchema.default(0),
+  paymentMode: z.enum(PAYMENT_MODE_KEYS).optional().nullable(),
+  billingOwner: z.enum(BILLING_OWNER_KEYS).optional().nullable(),
+  parentMeterId: idSchema.optional().nullable(),
+  unitPrice: priceSchema.optional().nullable(),
+  defaultVarianceBearer: z.enum(VARIANCE_BEARER_KEYS).optional().nullable(),
+  defaultVarianceSplit: z.enum(VARIANCE_SPLIT_KEYS).optional().nullable(),
+  notes: optionalText(255),
+});
+
+module.exports = { createMeterSchema, updateMeterSchema, replaceMeterSchema };

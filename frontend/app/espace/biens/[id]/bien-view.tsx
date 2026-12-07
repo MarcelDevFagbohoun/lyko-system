@@ -50,6 +50,7 @@ import { UNIT_STATUS_BADGE } from "./sections/shared";
 import { EditUnitForm, NewUnitForm, PublishListingForm, ReleaseUnitAction } from "./sections/unit-forms";
 import { UtilityConfigCard } from "./sections/utility-config-card";
 import { PropertyChargesCard } from "./sections/property-charges-card";
+import { MetersCard } from "./sections/meters-card";
 
 export function BienView() {
   return (
@@ -190,6 +191,16 @@ function BienContent() {
         <LocationCard property={property} accessToken={accessToken} onSaved={load} />
 
         <UtilityConfigCard property={property} accessToken={accessToken} onSaved={load} />
+
+        {/* Charges locatives, étape 1/5 : le parc de compteurs du bien, avant la liste des factures
+            déjà émises — on règle d'abord ce qui est installé, on suit ensuite ce qui est facturé. */}
+        {canSeeCharges && (
+          <MetersCard
+            propertyId={propertyId}
+            accessToken={accessToken}
+            canManage={user?.role === "dg" || !!user?.permissions.includes("charges_enregistrer")}
+          />
+        )}
 
         {canSeeCharges && <PropertyChargesCard propertyId={propertyId} accessToken={accessToken} />}
 

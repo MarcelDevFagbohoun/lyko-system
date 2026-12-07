@@ -100,6 +100,13 @@ export function UtilityConfigCard({
         </div>
         <CardDescription>
           Sous-comptage SONEB / SBEE : un décompteur par unité, un compteur principal pour l&apos;immeuble.
+          {/* Charges locatives, étape 1/5 : le parc détaillé vit désormais dans la section « Charges »
+              ci-dessous. Ce réglage reste utilisé par le relevé mensuel actuel tant que le nouveau
+              cycle (étape 2) ne l'a pas remplacé — d'où ce renvoi, pour éviter de saisir deux fois. */}
+          <span className="mt-1 block text-ink-muted">
+            Sert au relevé mensuel actuel. Pour ajouter ou modifier un compteur, utilisez la section
+            « Charges » plus bas.
+          </span>
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
