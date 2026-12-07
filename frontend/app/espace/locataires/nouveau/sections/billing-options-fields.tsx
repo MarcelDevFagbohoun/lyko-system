@@ -36,6 +36,7 @@ export function BillingOptionsFields({ form, set, touched, setTouched, errors, i
               items={form.openingDebtItems}
               setItems={(items) => set("openingDebtItems", items)}
               monthlyRent={form.monthlyRent}
+              startDate={form.startDate}
               error={touched.openingDebtItems ? errors.openingDebtItems : undefined}
             />
           )}

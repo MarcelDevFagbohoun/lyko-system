@@ -10,7 +10,7 @@ const fs = require('fs/promises');
 const path = require('path');
 const { pool } = require('../config/db');
 const { ApiError } = require('../middleware/error');
-const { computeEntryProrata } = require('./rentTracking');
+const { computeEntryProrata, assertOpeningDebtMonthsNotBilledTwice } = require('./rentTracking');
 const { generatePortalToken, hashToken } = require('../utils/tokens');
 const { assertRenterInScope } = require('./scope');
 const { assertPeriodOpen, assertPeriodOpenLocked, getTenantRhythm } = require('./accountingPeriods');
@@ -559,6 +559,20 @@ async function prepareLeaseTerms(conn, tenantId, unit, data) {
     ? computeEntryProrata({ startDate: data.startDate, monthlyRent: rent, rentDueDay: data.rentDueDay })
     : { days: 0, amount: 0, dueDate: data.startDate };
   const entryProrataAmount = entryProration === 'prorata' && isCalendaireLease ? prorata.amount : 0;
+
+  // Double encaissement du même loyer (bug signalé par l'utilisateur le 2026-11-13) : un mois déjà
+  // réclamé par le suivi normal des loyers ne peut pas être EN PLUS un impayé à l'entrée de type
+  // loyer. Vérifié ici, avant toute transaction, avec le rythme et le prorata déjà résolus — donc
+  // aussi bien pour la création d'un locataire, celle d'un bail sur un locataire existant, que pour
+  // l'import Excel, qui passent tous par cette fonction.
+  assertOpeningDebtMonthsNotBilledTwice(data.openingDebtItems, {
+    startDate: data.startDate,
+    createdAt: new Date(), // le bail est créé maintenant : c'est la date qui bornera son suivi
+    upToDateAtOnboarding: data.upToDateAtOnboarding,
+    entryProration,
+    rentDueDay: data.rentDueDay,
+    rhythm: tenantRhythm,
+  });
 
   // Audit fermeture du mois (point 1) : pré-vérification AVANT d'ouvrir la transaction — voir
   // `collectLeaseEntryPaidDates`. La version verrouillée (dans la transaction) reste le vrai

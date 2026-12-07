@@ -1,6 +1,7 @@
 'use strict';
 
 const { pool } = require('../config/db');
+const { ApiError } = require('../middleware/error');
 const { UNIT_DESIGNATIONS } = require('../constants/properties');
 const {
   RELANCES_TYPES,
@@ -248,6 +249,71 @@ function baselineMonthOf({ startDate, createdAt, upToDateAtOnboarding, entryPror
   const baselineDate = createdAtIso && createdAtIso > effectiveStartDate ? createdAtIso : effectiveStartDate;
   const baselineKey = isCalendaire ? baselineDate.slice(0, 7) : baselineDate;
   return upToDateAtOnboarding ? nextPeriodKey(rhythm, baselineKey) : baselineKey;
+}
+
+/**
+ * Premier MOIS ('AAAA-MM') réclamé par le cycle de loyer normal, c'est-à-dire par le registre des
+ * paiements (« Enregistrer un paiement »). Tout mois à partir de celui-ci est déjà facturé par ce
+ * canal — il ne peut donc JAMAIS être en plus un impayé à l'entrée de type loyer, sous peine
+ * d'encaisser deux fois le même loyer (voir `assertOpeningDebtMonthsNotBilledTwice`).
+ *
+ * Pour un bail non-calendaire, `baselineMonthOf` renvoie une date complète : on en garde le mois,
+ * ce qui exclut tout le mois où démarre le suivi (choix prudent — ce mois est déjà partiellement
+ * couvert par la première période du bail).
+ */
+// « 2026-11 » → « novembre 2026 ». Copie locale volontaire du helper de `pdf.js` : ce module-là
+// require DÉJÀ `rentTracking.js`, l'importer ici créerait un cycle de dépendances.
+const MONTHS_FR_LABELS = [
+  'janvier', 'février', 'mars', 'avril', 'mai', 'juin',
+  'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre',
+];
+function monthLabel(yearMonth) {
+  const [y, m] = String(yearMonth).split('-').map(Number);
+  return MONTHS_FR_LABELS[m - 1] ? `${MONTHS_FR_LABELS[m - 1]} ${y}` : String(yearMonth);
+}
+
+function firstRentCycleMonth({ startDate, createdAt, upToDateAtOnboarding, entryProration, rentDueDay, rhythm }) {
+  // `startDate` arrive tantôt en texte (formulaire), tantôt en objet Date (lu depuis MySQL) :
+  // normalisé ici pour que l'appelant n'ait jamais à y penser.
+  return baselineMonthOf({
+    startDate: toIsoDateString(startDate),
+    createdAt,
+    upToDateAtOnboarding,
+    entryProration,
+    rentDueDay,
+    rhythm,
+  }).slice(0, 7);
+}
+
+/**
+ * Double encaissement du même loyer (bug signalé par l'utilisateur le 2026-11-13) : un ancien
+ * locataire enregistré aujourd'hui voit son cycle de loyer démarrer AU MOIS EN COURS, et le
+ * sélecteur d'impayés à l'entrée proposait ce même mois en coche. Le loyer du mois était alors dû
+ * DEUX fois — une fois dans le registre des paiements, une fois dans le bloc « Impayés existants à
+ * l'entrée » — et pouvait être encaissé deux fois (144 000 FCFA réclamés 288 000).
+ *
+ * Les impayés à l'entrée de type loyer ne doivent couvrir QUE les mois antérieurs au début du suivi :
+ * c'est précisément leur raison d'être (ce que le locataire devait AVANT son enregistrement ici).
+ * Les autres types (SBEE, SONEB, poubelle, autre) ne sont jamais réclamés par le cycle de loyer :
+ * une facture d'eau du mois en cours restée impayée est légitime, ils ne sont donc pas concernés.
+ *
+ * Lève une ApiError 400 citant les mois fautifs ; ne renvoie rien si tout est correct.
+ */
+function assertOpeningDebtMonthsNotBilledTwice(openingDebtItems, lease) {
+  const items = openingDebtItems ?? [];
+  if (!items.length) return;
+  const firstBilledMonth = firstRentCycleMonth(lease);
+  const clashing = [
+    ...new Set(items.filter((item) => item.debtType === 'loyer' && item.periodMonth >= firstBilledMonth).map((item) => item.periodMonth)),
+  ].sort();
+  if (!clashing.length) return;
+  const plural = clashing.length > 1;
+  throw new ApiError(
+    400,
+    `Le loyer ${plural ? 'des mois' : 'du mois'} ${clashing.map(monthLabel).join(', ')} est déjà réclamé par le suivi normal des loyers de ce bail : ` +
+      `${plural ? 'ces mois ne peuvent pas être' : 'ce mois ne peut pas être'} en plus ${plural ? 'déclarés' : 'déclaré'} comme impayé à l'entrée, sinon le même loyer serait encaissé deux fois. ` +
+      `Les impayés à l'entrée de type loyer ne concernent que les mois antérieurs à ${monthLabel(firstBilledMonth)}.`,
+  );
 }
 
 /**
@@ -1276,4 +1342,6 @@ module.exports = {
   firstRegularDueDate,
   computeEntryProrata,
   baselineMonthOf,
+  firstRentCycleMonth,
+  assertOpeningDebtMonthsNotBilledTwice,
 };

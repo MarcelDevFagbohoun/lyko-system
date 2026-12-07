@@ -8,9 +8,9 @@
 
 const { pool } = require('../config/db');
 const { ApiError } = require('../middleware/error');
-const { computeArrears, allocateRentPayment } = require('./rentTracking');
+const { computeArrears, allocateRentPayment, firstRentCycleMonth } = require('./rentTracking');
 const { claimIdempotencyKey, hasRecentIdenticalRentPayment, DUPLICATE_MESSAGE } = require('./paymentGuards');
-const { assertPeriodOpen, assertPeriodOpenLocked } = require('./accountingPeriods');
+const { assertPeriodOpen, assertPeriodOpenLocked, getTenantRhythm } = require('./accountingPeriods');
 const { extourneEcriture } = require('./gl/glReversalService');
 const { getEscrowBalances } = require('./commission');
 const { resolveOwnerFromLease } = require('./gl/glAccountResolver');
@@ -610,14 +610,41 @@ async function listOpeningDebtItems(tenantId, leaseId, scopeAgentId) {
  */
 async function payOpeningDebtItem(tenantId, userId, leaseId, itemId, scopeAgentId, data) {
   const [itemRows] = await pool.query(
-    `SELECT i.amount, COALESCE((SELECT SUM(amount) FROM lease_opening_debt_item_payments WHERE item_id = i.id), 0) AS paid
-     FROM lease_opening_debt_items i WHERE i.id = :itemId AND i.lease_id = :leaseId AND i.tenant_id = :tenantId LIMIT 1`,
+    `SELECT i.amount, i.debt_type, i.period_month,
+            l.start_date, l.created_at AS lease_created_at, l.up_to_date_at_onboarding, l.entry_proration, l.rent_due_day,
+            COALESCE((SELECT SUM(amount) FROM lease_opening_debt_item_payments WHERE item_id = i.id), 0) AS paid
+     FROM lease_opening_debt_items i
+     JOIN leases l ON l.id = i.lease_id
+     WHERE i.id = :itemId AND i.lease_id = :leaseId AND i.tenant_id = :tenantId LIMIT 1`,
     { itemId, leaseId, tenantId },
   );
   const item = itemRows[0];
   if (!item) throw new ApiError(404, 'Poste introuvable');
   const itemRemaining = Number(item.amount) - Number(item.paid);
   if (itemRemaining <= 0) throw new ApiError(409, 'Ce poste est déjà réglé');
+
+  // Double encaissement du même loyer (bug signalé par l'utilisateur le 2026-11-13) : garde-fou pour
+  // les baux créés AVANT le correctif, qui peuvent encore porter un poste « loyer » sur un mois déjà
+  // réclamé par le suivi normal (voir `assertOpeningDebtMonthsNotBilledTwice`). Sans lui, régler ce
+  // poste encaisserait une seconde fois un loyer déjà encaissable — ou déjà encaissé — depuis le
+  // registre des paiements. Les baux créés depuis le correctif ne peuvent plus être dans ce cas.
+  if (item.debt_type === 'loyer') {
+    const firstBilledMonth = firstRentCycleMonth({
+      startDate: item.start_date,
+      createdAt: item.lease_created_at,
+      upToDateAtOnboarding: !!item.up_to_date_at_onboarding,
+      entryProration: item.entry_proration,
+      rentDueDay: item.rent_due_day,
+      rhythm: await getTenantRhythm(tenantId),
+    });
+    if (item.period_month >= firstBilledMonth) {
+      throw new ApiError(
+        409,
+        `Le loyer de ce mois est déjà suivi par le registre des paiements de ce bail : il doit être encaissé depuis « Enregistrer un paiement », pas ici. ` +
+          `Ce poste fait double emploi (il a été déclaré comme impayé à l'entrée sur un mois déjà facturé) : le régler encaisserait deux fois le même loyer.`,
+      );
+    }
+  }
   if (data.amount > itemRemaining) {
     throw new ApiError(400, `Le montant dépasse le solde restant de ce poste (${itemRemaining} FCFA)`);
   }

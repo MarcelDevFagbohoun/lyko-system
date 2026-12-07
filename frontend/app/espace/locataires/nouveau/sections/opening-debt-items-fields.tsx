@@ -23,14 +23,49 @@ export function OpeningDebtItemsFields({
   items,
   setItems,
   monthlyRent,
+  startDate,
   error,
 }: {
   items: OpeningDebtItemsState;
   setItems: (items: OpeningDebtItemsState) => void;
   monthlyRent: string;
+  startDate: string;
   error?: string;
 }) {
   const months = React.useMemo(() => lastNMonths(OPENING_DEBT_MONTHS_BACK), []);
+
+  /**
+   * Double encaissement du même loyer (bug signalé par l'utilisateur le 2026-11-13) : le suivi normal
+   * des loyers de ce bail démarre au mois de son enregistrement (aujourd'hui), ou au mois de la date
+   * d'entrée si elle est postérieure. À partir de ce mois-là, le loyer est déjà réclamé par le
+   * registre des paiements : le proposer ici en plus le faisait encaisser DEUX fois. Ces mois ne sont
+   * donc plus proposés pour le loyer — le serveur les refuse de toute façon
+   * (`rentTracking.js` `assertOpeningDebtMonthsNotBilledTwice`). Les autres types (SBEE, SONEB,
+   * poubelle, autre) ne sont jamais facturés par le suivi des loyers : ils gardent tous les mois.
+   */
+  const firstBilledMonth = React.useMemo(() => {
+    const now = new Date();
+    const currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+    const startMonth = (startDate || "").slice(0, 7);
+    return startMonth > currentMonth ? startMonth : currentMonth;
+  }, [startDate]);
+
+  const monthsForType = React.useCallback(
+    (type: OpeningDebtType) => (type === "loyer" ? months.filter((m) => m < firstBilledMonth) : months),
+    [months, firstBilledMonth],
+  );
+
+  // La date d'entrée peut changer APRÈS avoir coché des mois : on retire alors ceux devenus
+  // interdits, au lieu de laisser le formulaire silencieusement refusé par le serveur sur un champ
+  // que l'agent ne voit plus.
+  React.useEffect(() => {
+    const stale = Object.keys(items.loyer).filter((m) => m >= firstBilledMonth);
+    if (!stale.length) return;
+    const next = { ...items.loyer };
+    for (const m of stale) delete next[m];
+    setItems({ ...items, loyer: next });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [firstBilledMonth]);
   const totalByType = (type: OpeningDebtType) =>
     Object.values(items[type]).reduce((sum, v) => sum + (Number(v) || 0), 0);
   const grandTotal = OPENING_DEBT_TYPES.reduce((sum, t) => sum + totalByType(t), 0);
@@ -73,7 +108,7 @@ export function OpeningDebtItemsFields({
             )}
           </div>
           <div className="flex flex-wrap gap-1.5">
-            {months.map((month) => {
+            {monthsForType(type).map((month) => {
               const selected = month in items[type];
               return (
                 <button
@@ -91,9 +126,15 @@ export function OpeningDebtItemsFields({
               );
             })}
           </div>
+          {type === "loyer" && (
+            <p className="text-body-xs text-ink-muted">
+              À partir de {monthLabelFr(firstBilledMonth)}, le loyer est suivi par le registre des paiements
+              de ce bail : ces mois s&apos;encaissent depuis « Enregistrer un paiement », pas ici.
+            </p>
+          )}
           {Object.keys(items[type]).length > 0 && (
             <div className="flex flex-col gap-1.5 pt-1">
-              {months
+              {monthsForType(type)
                 .filter((m) => m in items[type])
                 .map((month) => (
                   <div key={month} className="flex items-center gap-2">

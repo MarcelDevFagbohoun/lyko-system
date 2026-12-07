@@ -241,7 +241,7 @@ async function buildTemplateBuffer() {
     ['Locataires', true],
     ['• Les locataires importés sont déjà dans les lieux : ni frais d’agence ni prorata d’entrée ne sont comptés.'],
     ['• « Loyer du mois en cours déjà payé » : Oui si le locataire a déjà réglé le mois en cours ; sinon ce mois apparaîtra à encaisser.'],
-    ['• « Mois de loyer impayés » : les mois précédents non réglés, au format AAAA-MM séparés par des virgules (ex. 2026-09, 2026-10), dans les 12 derniers mois. Chaque mois compte pour un loyer.'],
+    ['• « Mois de loyer impayés » : les mois précédents non réglés, au format AAAA-MM séparés par des virgules (ex. 2026-09, 2026-10), dans les 12 derniers mois. Chaque mois compte pour un loyer. N’indiquez PAS le mois en cours : à partir de ce mois-là, le loyer est suivi par le registre des paiements du bail, et l’indiquer ici le ferait encaisser deux fois.'],
     ['• « Impayé SBEE / SONEB / poubelle / autre » : le montant total restant dû pour ce poste.'],
     ['• Cautions : indiquez les cautions déjà versées par le locataire. « Caution remboursable » : Non si elle ne sera jamais rendue.'],
     ['• L’historique des paiements passés n’est pas repris : seule la situation de départ est enregistrée.'],
