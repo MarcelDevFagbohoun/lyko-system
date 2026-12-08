@@ -7,7 +7,7 @@ import {
   listPropertyMeters,
   PAYMENT_MODE_LABELS,
   UTILITY_LABELS,
-  VARIANCE_BEARER_LABELS,
+
   type Meter,
   type PropertyMeters,
   type UtilityKind,
@@ -18,6 +18,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { MeterForm } from "./meter-form";
+import { SharedMeterForm } from "./shared-meter-form";
 
 const COLS = 5;
 
@@ -52,6 +53,7 @@ export function MetersCard({
   // Groupes repliés par l'utilisateur. Tout est ouvert par défaut : une fiche de bien compte
   // quelques unités, pas des dizaines de mois — il n'y a rien à aller chercher.
   const [closed, setClosed] = React.useState<Record<number, boolean>>({});
+  const [addingShared, setAddingShared] = React.useState(false);
 
   const load = React.useCallback(() => {
     if (!accessToken) return;
@@ -89,6 +91,30 @@ export function MetersCard({
       <CardContent className="flex flex-col gap-4">
         {error && <p role="alert" className="text-body-sm text-danger-fg">{error}</p>}
         {!data && !error && <p className="text-body-sm text-ink-muted">Chargement…</p>}
+
+        {data && canManage && !addingShared && addingFor === null && (
+          <div>
+            <Button variant="secondary" onClick={() => setAddingShared(true)}>
+              <Plus size={16} /> Compteur partagé
+            </Button>
+            <p className="mt-1.5 text-body-xs text-ink-muted">
+              Un compteur de la régie branché à plusieurs unités, chacune avec son décompte et son tarif.
+            </p>
+          </div>
+        )}
+
+        {data && addingShared && (
+          <SharedMeterForm
+            propertyId={propertyId}
+            units={data.units.map((u) => ({ id: u.id, code: u.code, designation: u.designation, status: "" }))}
+            takenByUnit={Object.fromEntries(
+              data.units.map((u) => [u.id, u.meters.filter((m) => m.status === "actif").map((m) => m.utilityType)]),
+            )}
+            accessToken={accessToken}
+            onCreated={() => { setAddingShared(false); load(); }}
+            onCancel={() => setAddingShared(false)}
+          />
+        )}
 
         {data && (
           <>
@@ -278,7 +304,12 @@ function MeterRow({ meter }: { meter: Meter }) {
       <TableCell>
         <span className="flex flex-wrap items-center gap-1.5">
           <span className="font-label-sm text-ink">{meter.meterNumber || "Sans numéro"}</span>
-          {meter.kind === "decompteur" && <Badge variant="neutral">Décompteur</Badge>}
+          {/* Le repère prime sur le mot « décompteur » : c'est lui que l'agent lit sur le mur. */}
+          {meter.kind === "decompteur" && (
+            <Badge variant="neutral">
+              {meter.decompteLabel ? `Décompte ${meter.decompteLabel}` : "Décompteur"}
+            </Badge>
+          )}
           {/* La colonne « Suivi » n'a pas la place sur téléphone : son badge se replie ici. */}
           <span className="sm:hidden">
             {replaced ? (
@@ -306,11 +337,9 @@ function MeterRow({ meter }: { meter: Meter }) {
         ) : (
           <Badge variant={meter.managed ? "info" : "neutral"}>{meter.managed ? "Géré" : "Enregistré"}</Badge>
         )}
-        {meter.kind === "compteur" && meter.managed && meter.defaultVarianceBearer && !replaced && (
-          <span className="block whitespace-nowrap text-body-xs text-ink-muted">
-            écart : {VARIANCE_BEARER_LABELS[meter.defaultVarianceBearer].toLowerCase()}
-          </span>
-        )}
+        {/* Plus de ligne « écart » : la différence entre un compteur partagé et la somme de ses
+            décomptes n'est plus répartie (décision du 2026-12-08). L'afficher annoncerait un
+            mécanisme qui ne s'applique plus. */}
       </TableCell>
 
       <TableCell className="hidden whitespace-nowrap text-ink-soft md:table-cell">

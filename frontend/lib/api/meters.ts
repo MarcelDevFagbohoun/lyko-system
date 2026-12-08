@@ -30,6 +30,8 @@ export type Meter = {
   parentIsManaged: boolean | null;
   unitPrice: number | null;
   meterNumber: string | null;
+  /** Le repère collé sur un décompteur : « A », « B »… C'est par lui qu'on le reconnaît en tournée. */
+  decompteLabel: string | null;
   startIndex: number;
   startIndexDate: string;
   defaultVarianceBearer: VarianceBearer | null;
@@ -55,6 +57,7 @@ export type MeterInput = {
   parentMeterId?: number | null;
   unitPrice?: number | null;
   meterNumber?: string | null;
+  decompteLabel?: string | null;
   startIndex?: number;
   startIndexDate: string;
   defaultVarianceBearer?: VarianceBearer | null;
@@ -101,3 +104,47 @@ export const replaceMeter = (
 
 export const deleteMeter = (accessToken: string, meterId: number) =>
   apiFetch<void>(`/api/meters/${meterId}`, { accessToken, method: "DELETE" });
+
+/**
+ * Configuration des charges d'un bien (refonte du 2026-12-08). On part du compteur de la régie et
+ * on désigne les unités qu'il alimente, au lieu de rattacher chaque décompteur à un parent.
+ */
+export type SetupUnit = { id: number; code: string; designation: string; status: string };
+export type SharedMeter = Meter & { decomptes: Meter[] };
+export type ChargeSetup = {
+  property: { id: number; code: string; address: string };
+  units: SetupUnit[];
+  shared: SharedMeter[];
+  personal: Meter[];
+};
+
+export type SharedLineInput = {
+  unitId: number;
+  unitPrice: number;
+  decompteLabel?: string | null;
+  meterNumber?: string | null;
+  startIndex?: number;
+  startIndexDate?: string | null;
+  notes?: string | null;
+};
+
+export type SharedMeterInput = {
+  utilityType: UtilityKind;
+  paymentMode: PaymentMode;
+  meterNumber?: string | null;
+  startIndex?: number;
+  startIndexDate: string;
+  notes?: string | null;
+  lines: SharedLineInput[];
+};
+
+export const getChargeSetup = (accessToken: string, propertyId: number) =>
+  apiFetch<ChargeSetup>(`/api/properties/${propertyId}/charge-setup`, { accessToken });
+
+export const createSharedMeter = (accessToken: string, propertyId: number, body: SharedMeterInput) =>
+  apiFetch<ChargeSetup>(`/api/properties/${propertyId}/charge-setup/shared`, {
+    accessToken, method: "POST", ...jsonBody(body),
+  });
+
+export const attachUnitToMeter = (accessToken: string, meterId: number, body: SharedLineInput & { startIndexDate: string }) =>
+  apiFetch<{ meter: Meter }>(`/api/meters/${meterId}/units`, { accessToken, method: "POST", ...jsonBody(body) });

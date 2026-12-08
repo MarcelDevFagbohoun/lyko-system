@@ -4,18 +4,11 @@ import * as React from "react";
 import { ApiError } from "@/lib/api/client";
 import {
   createMeter,
-  listParentMeters,
   PAYMENT_MODE_LABELS,
   UTILITY_LABELS,
-  VARIANCE_BEARER_LABELS,
-  VARIANCE_SPLIT_LABELS,
   type BillingOwner,
-  type Meter,
-  type MeterKind,
   type PaymentMode,
   type UtilityKind,
-  type VarianceBearer,
-  type VarianceSplit,
 } from "@/lib/api/meters";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/input";
@@ -23,21 +16,21 @@ import { useToast } from "@/lib/toast/toast-context";
 import { warnIfMeterNumberLengthUnusual } from "./shared";
 
 /**
- * Charges locatives, étape 1/5 — formulaire de création d'une charge (spécification du 2026-12-07) :
- * « Un petit formulaire pose les questions dans cet ordre. Chaque réponse fait apparaître seulement
- * les champs utiles à la suite. » C'est pour cela que tout est en cascade plutôt qu'affiché d'un
- * bloc : l'agent ne voit jamais un champ qui ne le concerne pas encore.
+ * Le compteur PERSONNEL d'une unité, ou un compteur de parties communes (refonte du 2026-12-08).
  *
- * L'énergie décide de l'unité de mesure (kWh ou m³), le type décide de tout le reste : un compteur
- * demande qui paie la facture — c'est ce qui en fait un compteur « géré » ou « enregistré » —, un
- * décompteur demande son compteur parent et son prix unitaire, et ne pose aucune question de suivi
- * (il est toujours suivi par l'entreprise).
+ * Les décomptes ne passent plus par ici : un décompteur ne se crée qu'en désignant les unités
+ * depuis son compteur partagé (voir `shared-meter-form.tsx`). L'écran ne demande donc plus
+ * « compteur ou décompteur ? », ni le compteur parent, ni les règles d'écart — le nouveau calcul
+ * les ignore.
+ *
+ * Les questions restent en cascade : chaque réponse fait apparaître la suivante, et l'agent ne voit
+ * jamais un champ qui ne le concerne pas encore.
  */
 
-const unitOfMeasure = (utilityType: UtilityKind) => (utilityType === "sbee" ? "kWh" : "m³");
-const todayIso = () => new Date().toISOString().slice(0, 10);
+export const unitOfMeasure = (utilityType: UtilityKind) => (utilityType === "sbee" ? "kWh" : "m³");
+export const todayIso = () => new Date().toISOString().slice(0, 10);
 
-function ChoiceRow<T extends string>({
+export function ChoiceRow<T extends string>({
   label,
   value,
   options,
@@ -92,8 +85,8 @@ export function MeterForm({
   unitLabel?: string;
   /**
    * Énergies déjà occupées par un compteur en service sur cette unité. Une unité n'en porte qu'un
-   * seul par énergie : on barre le choix d'emblée plutôt que de laisser remplir six étapes pour
-   * refuser à l'envoi. Vide pour les parties communes du bien, où la règle ne s'applique pas.
+   * seul par énergie : on barre le choix d'emblée plutôt que de laisser remplir le formulaire pour
+   * refuser à l'envoi. Vide pour les parties communes, où la règle ne s'applique pas.
    */
   takenUtilities?: UtilityKind[];
   accessToken: string | null;
@@ -102,63 +95,40 @@ export function MeterForm({
 }) {
   const toast = useToast();
   const [utilityType, setUtilityType] = React.useState<UtilityKind | null>(null);
-  const [kind, setKind] = React.useState<MeterKind | null>(null);
-  const [paymentMode, setPaymentMode] = React.useState<PaymentMode | null>(null);
   const [billingOwner, setBillingOwner] = React.useState<BillingOwner | null>(null);
-  const [parentMeterId, setParentMeterId] = React.useState<number | null>(null);
-  const [unitPrice, setUnitPrice] = React.useState("");
+  const [paymentMode, setPaymentMode] = React.useState<PaymentMode | null>(null);
   const [meterNumber, setMeterNumber] = React.useState("");
   const [startIndex, setStartIndex] = React.useState("0");
   const [startIndexDate, setStartIndexDate] = React.useState(todayIso());
-  const [varianceBearer, setVarianceBearer] = React.useState<VarianceBearer>("proprietaire");
-  const [varianceSplit, setVarianceSplit] = React.useState<VarianceSplit>("prorata");
-  const [parents, setParents] = React.useState<Meter[] | null>(null);
   const [submitting, setSubmitting] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
 
-  // Les compteurs auxquels se rattacher dépendent de l'énergie choisie : rechargés à chaque
-  // changement, et seulement quand ils servent (création d'un décompteur).
-  React.useEffect(() => {
-    if (!accessToken || kind !== "decompteur" || !utilityType) return;
-    setParents(null);
-    setParentMeterId(null);
-    listParentMeters(accessToken, propertyId, utilityType)
-      .then((res) => setParents(res.meters))
-      .catch(() => setParents([]));
-  }, [accessToken, propertyId, utilityType, kind]);
-
-  const isManaged = billingOwner === "entreprise";
-  const parent = parents?.find((p) => p.id === parentMeterId) ?? null;
-
-  // Chaque étape ne s'ouvre qu'une fois la précédente répondue.
-  const showKind = utilityType !== null;
-  const showMeterSetup = showKind && kind === "compteur" && paymentMode !== null && billingOwner !== null;
-  const showSubMeterSetup = showKind && kind === "decompteur" && parentMeterId !== null;
-  const canSubmit =
-    (showMeterSetup || (showSubMeterSetup && Number(unitPrice) > 0)) && startIndexDate !== "" && !submitting;
+  const ready = utilityType !== null && billingOwner !== null && paymentMode !== null;
+  const canSubmit = ready && startIndexDate !== "" && !submitting;
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (!accessToken || !utilityType || !kind) return;
+    if (!accessToken || !utilityType || !billingOwner || !paymentMode) return;
     setSubmitting(true);
     setError(null);
     try {
       await createMeter(accessToken, propertyId, {
         utilityType,
-        kind,
+        kind: "compteur",
         unitId,
-        paymentMode: kind === "compteur" ? paymentMode : null,
-        billingOwner: kind === "compteur" ? billingOwner : null,
-        parentMeterId: kind === "decompteur" ? parentMeterId : null,
-        unitPrice: kind === "decompteur" ? Number(unitPrice) : null,
+        paymentMode,
+        billingOwner,
         meterNumber: meterNumber.trim() || null,
         startIndex: Number(startIndex) || 0,
         startIndexDate,
-        defaultVarianceBearer: kind === "compteur" && isManaged ? varianceBearer : null,
-        defaultVarianceSplit: kind === "compteur" && isManaged ? varianceSplit : null,
+        // L'écart n'est plus réparti : ces deux réglages ne sont plus demandés, mais la colonne
+        // les exige pour un compteur dont l'entreprise avance la facture. « Propriétaire » décrit
+        // ce qui se passe réellement — ce qui n'est pas récupéré ne retombe pas sur les locataires.
+        defaultVarianceBearer: billingOwner === "entreprise" ? "proprietaire" : null,
+        defaultVarianceSplit: billingOwner === "entreprise" ? "prorata" : null,
       });
       if (meterNumber.trim()) warnIfMeterNumberLengthUnusual(toast, UTILITY_LABELS[utilityType], meterNumber);
-      toast.success(kind === "compteur" ? "Compteur enregistré." : "Décompteur enregistré.");
+      toast.success("Compteur enregistré.");
       onCreated();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Enregistrement impossible.");
@@ -170,7 +140,7 @@ export function MeterForm({
   return (
     <form onSubmit={submit} className="flex flex-col gap-4 rounded-lg border border-border bg-surface-muted p-3.5">
       <p className="font-label-sm uppercase tracking-wider text-ink-muted">
-        Ajouter une charge {unitLabel ? `— ${unitLabel}` : "— parties communes du bien"}
+        Compteur {unitLabel ? `— ${unitLabel}` : "— parties communes du bien"}
       </p>
 
       <ChoiceRow
@@ -184,118 +154,42 @@ export function MeterForm({
             ? `Cette unité a déjà un compteur ${UTILITY_LABELS[key].toLowerCase()} en service.`
             : undefined,
         }))}
-        onChange={(key) => {
-          setUtilityType(key);
-          setKind(null);
-        }}
-        hint={utilityType ? `Les relevés et les prix seront exprimés en ${unitOfMeasure(utilityType)}.` : undefined}
+        onChange={(key) => setUtilityType(key)}
+        hint={utilityType ? `Les relevés seront exprimés en ${unitOfMeasure(utilityType)}.` : undefined}
       />
 
-      {showKind && (
+      {utilityType && (
         <ChoiceRow
-          label="2. Type"
-          value={kind}
+          label="2. Qui paie la facture ?"
+          value={billingOwner}
           options={[
-            { key: "compteur" as const, label: "Compteur" },
-            { key: "decompteur" as const, label: "Décompteur" },
+            { key: "entreprise" as const, label: "L'entreprise" },
+            { key: "locataire" as const, label: "Le locataire" },
           ]}
-          onChange={(key) => {
-            setKind(key);
-            setPaymentMode(null);
-            setBillingOwner(null);
-          }}
+          onChange={setBillingOwner}
           hint={
-            kind === "decompteur"
-              ? "Un décompteur mesure une partie de ce que consomme un compteur : il lui est toujours rattaché."
-              : undefined
+            billingOwner === "entreprise"
+              ? "L'entreprise avance la facture, puis la récupère auprès du locataire."
+              : billingOwner === "locataire"
+                ? "Le locataire paie lui-même la régie. L'entreprise ne fait que suivre le compteur."
+                : undefined
           }
         />
       )}
 
-      {showKind && kind === "compteur" && (
-        <>
-          <ChoiceRow
-            label="3. Mode"
-            value={paymentMode}
-            options={[
-              { key: "carte" as const, label: PAYMENT_MODE_LABELS.carte },
-              { key: "postpaye" as const, label: PAYMENT_MODE_LABELS.postpaye },
-            ]}
-            onChange={setPaymentMode}
-          />
-          {paymentMode && (
-            <ChoiceRow
-              label="4. Qui paie la facture ?"
-              value={billingOwner}
-              options={[
-                { key: "entreprise" as const, label: "L'entreprise" },
-                { key: "locataire" as const, label: "Le locataire" },
-              ]}
-              onChange={setBillingOwner}
-              hint={
-                billingOwner === "entreprise"
-                  ? paymentMode === "carte"
-                    ? "Compteur géré : vous enregistrerez les recharges, puis vous récupérerez l'argent chez les locataires."
-                    : "Compteur géré : vous paierez la facture, puis vous récupérerez l'argent chez les locataires. Ces compteurs sont prioritaires."
-                  : billingOwner === "locataire"
-                    ? "Compteur enregistré : le locataire paie lui-même. Vous ferez seulement une vérification chaque mois."
-                    : undefined
-              }
-            />
-          )}
-        </>
+      {billingOwner && (
+        <ChoiceRow
+          label="3. Mode"
+          value={paymentMode}
+          options={[
+            { key: "carte" as const, label: PAYMENT_MODE_LABELS.carte },
+            { key: "postpaye" as const, label: PAYMENT_MODE_LABELS.postpaye },
+          ]}
+          onChange={setPaymentMode}
+        />
       )}
 
-      {showKind && kind === "decompteur" && (
-        <div className="flex flex-col gap-1.5">
-          <span className="font-label-sm text-ink">3. Compteur parent</span>
-          {parents === null && <p className="text-body-sm text-ink-muted">Chargement…</p>}
-          {parents?.length === 0 && (
-            <p className="rounded-lg border border-warning-border bg-warning-bg px-3 py-2.5 text-body-sm text-warning-fg">
-              Ce bien n&apos;a encore aucun compteur {utilityType ? UTILITY_LABELS[utilityType].toLowerCase() : ""} :
-              créez-le d&apos;abord, un décompteur ne peut pas exister sans compteur parent.
-            </p>
-          )}
-          {parents && parents.length > 0 && (
-            <>
-              <select
-                value={parentMeterId ?? ""}
-                onChange={(e) => setParentMeterId(e.target.value ? Number(e.target.value) : null)}
-                className="h-[38px] w-full rounded border border-border-strong bg-surface px-3 text-body-md text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-              >
-                <option value="">Choisir…</option>
-                {parents.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.meterNumber || "Compteur sans numéro"}
-                    {p.unitCode ? ` — ${p.unitCode}` : " — parties communes"}
-                    {p.managed ? " (géré)" : " (enregistré)"}
-                  </option>
-                ))}
-              </select>
-              {parent && !parent.managed && (
-                <p className="text-body-xs text-warning-fg">
-                  Ce compteur est payé par le locataire : un décompteur se rattache normalement à un compteur
-                  que l&apos;entreprise paie. Vérifiez que c&apos;est bien ce que vous voulez.
-                </p>
-              )}
-            </>
-          )}
-        </div>
-      )}
-
-      {showSubMeterSetup && (
-        <Field label={`Prix unitaire (FCFA / ${unitOfMeasure(utilityType!)})`} htmlFor="meterUnitPrice" required>
-          <Input
-            id="meterUnitPrice"
-            inputMode="decimal"
-            value={unitPrice}
-            onChange={(e) => setUnitPrice(e.target.value.replace(/[^\d.]/g, ""))}
-            placeholder="Ex. 225"
-          />
-        </Field>
-      )}
-
-      {(showMeterSetup || showSubMeterSetup) && (
+      {ready && (
         <>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Field label="Numéro" htmlFor="meterNumber">
@@ -324,35 +218,6 @@ export function MeterForm({
             />
           </Field>
         </>
-      )}
-
-      {showMeterSetup && isManaged && (
-        <div className="flex flex-col gap-3 rounded-lg border border-border bg-surface p-3">
-          <p className="text-body-xs text-ink-muted">
-            Par défaut, quand la facture du compteur et le total facturé aux locataires ne tombent pas juste.
-            Vous pourrez en changer chaque mois avant de valider.
-          </p>
-          <ChoiceRow
-            label="Qui supporte l'écart"
-            value={varianceBearer}
-            options={[
-              { key: "proprietaire" as const, label: VARIANCE_BEARER_LABELS.proprietaire },
-              { key: "locataires" as const, label: VARIANCE_BEARER_LABELS.locataires },
-            ]}
-            onChange={setVarianceBearer}
-          />
-          {varianceBearer === "locataires" && (
-            <ChoiceRow
-              label="Réparti comment"
-              value={varianceSplit}
-              options={[
-                { key: "prorata" as const, label: VARIANCE_SPLIT_LABELS.prorata },
-                { key: "parts_egales" as const, label: VARIANCE_SPLIT_LABELS.parts_egales },
-              ]}
-              onChange={setVarianceSplit}
-            />
-          )}
-        </div>
       )}
 
       {error && <p role="alert" className="text-body-sm text-danger-fg">{error}</p>}
