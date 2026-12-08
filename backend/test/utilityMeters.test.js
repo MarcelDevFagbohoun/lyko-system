@@ -104,6 +104,97 @@ test('un numéro en service ne peut pas désigner deux compteurs de la même én
   assert.equal(other.meterNumber, first.meterNumber);
 });
 
+test('une unité ne porte qu’un seul compteur actif par énergie', async () => {
+  const premier = await create({ unitId: fx.unitId });
+
+  // Deux compteurs de la même énergie sur la même unité : le cycle mensuel facturerait deux fois.
+  await rejectsWith(create({ unitId: fx.unitId }), /déjà un compteur/, 409);
+
+  // Un décompteur ne contourne pas la règle : il occupe la même place.
+  const parent = await create({});
+  await rejectsWith(
+    create({ kind: 'decompteur', parentMeterId: parent.id, unitPrice: 225, unitId: fx.unitId }),
+    /n.en porte qu.un seul/, 409,
+  );
+
+  // L'autre énergie reste libre : une unité a normalement l'électricité ET l'eau.
+  const eau = await create({
+    utilityType: 'soneb', unitId: fx.unitId, billingOwner: 'locataire',
+    defaultVarianceBearer: null, defaultVarianceSplit: null,
+  });
+  assert.equal(eau.unitId, fx.unitId);
+
+  // Le message doit nommer le compteur qui occupe la place, sinon il n'aide personne.
+  await assert.rejects(create({ unitId: fx.unitId }), (err) => {
+    assert.match(err.message, new RegExp(premier.meterNumber));
+    return true;
+  });
+
+  // Les parties communes du bien ne sont pas concernées : plusieurs compteurs y sont légitimes.
+  await create({});
+  await create({});
+});
+
+test('une unité ne porte qu’un seul compteur actif — la base le refuse aussi', async () => {
+  const premier = await create({ unitId: fx.unitId });
+  await assert.rejects(
+    pool.query(
+      `INSERT INTO utility_meters
+         (tenant_id, property_id, unit_id, utility_type, kind, payment_mode, billing_owner,
+          meter_number, start_index, start_index_date, created_by)
+       VALUES (:t, :p, :u, 'sbee', 'compteur', 'postpaye', 'entreprise', :n, 0, :d, :by)`,
+      { t: fx.tenantId, p: fx.propertyId, u: fx.unitId, n: num(), d: today, by: fx.dgId },
+    ),
+    /Duplicate entry/,
+    'un chemin qui contourne le service doit buter sur la contrainte',
+  );
+  assert.ok(premier.id);
+});
+
+test('un compteur remplacé libère la place de son unité', async () => {
+  const ancien = await create({ unitId: fx.unitId });
+
+  // Le remplacement reste possible : l'ancien quitte le service avant que le nouveau n'arrive.
+  const nouveau = await meters.replaceMeter(fx.tenantId, fx.dgId, ancien.id, null, {
+    replacedAt: today, meterNumber: num(), startIndex: 0,
+  });
+  assert.equal(nouveau.unitId, fx.unitId);
+  assert.notEqual(nouveau.id, ancien.id);
+
+  const [[old]] = await pool.query(
+    'SELECT status, replaced_by_meter_id FROM utility_meters WHERE id = :id', { id: ancien.id },
+  );
+  assert.equal(old.status, 'remplace');
+  assert.equal(old.replaced_by_meter_id, nouveau.id, 'le lien vers le remplaçant doit être posé');
+
+  // Et la place est bien prise par le nouveau, pas libre pour autant.
+  await rejectsWith(create({ unitId: fx.unitId }), /déjà un compteur/, 409);
+});
+
+test('déplacer un compteur sur une unité déjà pourvue est refusé', async () => {
+  const [u2] = await pool.query(
+    "INSERT INTO property_units (tenant_id, property_id, code, designation, status, monthly_rent, created_by) VALUES (:t,:p,'U-DEUX','studio','libre',1000,:by)",
+    { t: fx.tenantId, p: fx.propertyId, by: fx.dgId },
+  );
+  try {
+    await create({ unitId: fx.unitId });
+    const second = await create({ unitId: u2.insertId });
+    await rejectsWith(
+      meters.updateMeter(fx.tenantId, fx.dgId, second.id, null, { unitId: fx.unitId, startIndexDate: today }),
+      /déjà un compteur/, 409,
+    );
+    // Se modifier soi-même sans bouger d'unité reste permis : il ne se fait pas obstacle à lui-même.
+    const inchange = await meters.updateMeter(fx.tenantId, fx.dgId, second.id, null, baseMeter({
+      unitId: u2.insertId, meterNumber: second.meterNumber, notes: 'Révisé',
+    }));
+    assert.equal(inchange.unitId, u2.insertId);
+    assert.equal(inchange.notes, 'Révisé');
+  } finally {
+    await pool.query('DELETE FROM utility_meters WHERE unit_id = :u', { u: u2.insertId });
+    await pool.query('DELETE FROM property_units WHERE id = :id', { id: u2.insertId });
+  }
+});
+
 test('une unité d’un autre bien est refusée', async () => {
   const [p2] = await pool.query(
     "INSERT INTO properties (tenant_id, code, owner_id, address, property_type, created_by) VALUES (:t,'BIEN-AUTRE',:o,'Ailleurs','immeuble',:by)",

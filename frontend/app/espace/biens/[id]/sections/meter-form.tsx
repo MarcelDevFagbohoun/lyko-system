@@ -46,7 +46,7 @@ function ChoiceRow<T extends string>({
 }: {
   label: string;
   value: T | null;
-  options: { key: T; label: string }[];
+  options: { key: T; label: string; disabled?: boolean; title?: string }[];
   onChange: (key: T) => void;
   hint?: string;
 }) {
@@ -58,11 +58,15 @@ function ChoiceRow<T extends string>({
           <button
             key={o.key}
             type="button"
+            disabled={o.disabled}
+            title={o.title}
             onClick={() => onChange(o.key)}
             className={
-              value === o.key
-                ? "rounded-full border border-primary bg-primary px-3 py-1.5 text-body-sm font-medium text-white"
-                : "rounded-full border border-border-strong bg-surface px-3 py-1.5 text-body-sm text-ink-soft hover:border-primary"
+              o.disabled
+                ? "cursor-not-allowed rounded-full border border-border bg-surface-muted px-3 py-1.5 text-body-sm text-ink-muted line-through"
+                : value === o.key
+                  ? "rounded-full border border-primary bg-primary px-3 py-1.5 text-body-sm font-medium text-white"
+                  : "rounded-full border border-border-strong bg-surface px-3 py-1.5 text-body-sm text-ink-soft hover:border-primary"
             }
           >
             {o.label}
@@ -78,6 +82,7 @@ export function MeterForm({
   propertyId,
   unitId,
   unitLabel,
+  takenUtilities = [],
   accessToken,
   onCreated,
   onCancel,
@@ -85,6 +90,12 @@ export function MeterForm({
   propertyId: number;
   unitId: number | null;
   unitLabel?: string;
+  /**
+   * Énergies déjà occupées par un compteur en service sur cette unité. Une unité n'en porte qu'un
+   * seul par énergie : on barre le choix d'emblée plutôt que de laisser remplir six étapes pour
+   * refuser à l'envoi. Vide pour les parties communes du bien, où la règle ne s'applique pas.
+   */
+  takenUtilities?: UtilityKind[];
   accessToken: string | null;
   onCreated: () => void;
   onCancel: () => void;
@@ -165,10 +176,14 @@ export function MeterForm({
       <ChoiceRow
         label="1. Énergie"
         value={utilityType}
-        options={[
-          { key: "sbee" as const, label: UTILITY_LABELS.sbee },
-          { key: "soneb" as const, label: UTILITY_LABELS.soneb },
-        ]}
+        options={(["sbee", "soneb"] as const).map((key) => ({
+          key,
+          label: UTILITY_LABELS[key],
+          disabled: takenUtilities.includes(key),
+          title: takenUtilities.includes(key)
+            ? `Cette unité a déjà un compteur ${UTILITY_LABELS[key].toLowerCase()} en service.`
+            : undefined,
+        }))}
         onChange={(key) => {
           setUtilityType(key);
           setKind(null);

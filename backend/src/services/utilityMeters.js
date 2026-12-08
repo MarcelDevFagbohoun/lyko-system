@@ -89,6 +89,30 @@ async function assertRulesAndNormalize(conn, tenantId, propertyId, data, { exclu
       { id: data.unitId, propertyId, tenantId },
     );
     if (!unit) throw new ApiError(400, "Cette unité n'appartient pas à ce bien.");
+
+    // Une unité ne porte qu'UN SEUL compteur actif par énergie — compteur ou décompteur, jamais les
+    // deux (règle de l'utilisateur, 2026-12-08). Sans elle, le cycle mensuel calculerait deux
+    // relevés et deux charges pour la même unité et la même énergie : le locataire serait facturé
+    // deux fois. Le contrôle d'unicité du numéro ne suffit pas à l'empêcher, puisqu'un compteur peut
+    // être enregistré sans numéro.
+    //
+    // Seules les unités sont concernées : un bien peut légitimement avoir plusieurs compteurs de
+    // parties communes pour la même énergie (deux cages d'escalier, une pompe à part).
+    const [[occupant]] = await conn.query(
+      `SELECT m.id, m.kind, m.meter_number FROM utility_meters m
+       WHERE m.tenant_id = :tenantId AND m.unit_id = :unitId AND m.utility_type = :utilityType
+         AND m.status = 'actif' AND (:excludeId IS NULL OR m.id <> :excludeId) LIMIT 1`,
+      { tenantId, unitId: data.unitId, utilityType: data.utilityType, excludeId: excludeMeterId },
+    );
+    if (occupant) {
+      const quoi = occupant.kind === 'decompteur' ? 'un décompteur' : 'un compteur';
+      const numero = occupant.meter_number ? ` (n° ${occupant.meter_number})` : ' (sans numéro)';
+      throw new ApiError(
+        409,
+        `Cette unité a déjà ${quoi}${numero} pour cette énergie. Une unité n'en porte qu'un seul : `
+          + "remplacez-le s'il a changé, ou modifiez-le.",
+      );
+    }
   }
 
   // Un même numéro ne peut pas désigner deux compteurs en service pour la même énergie : les relevés
@@ -313,6 +337,9 @@ async function replaceMeter(tenantId, userId, meterId, scopeAgentId, data) {
     if (current.status !== 'actif') throw new ApiError(409, 'Ce compteur a déjà été remplacé.');
     await conn.beginTransaction();
 
+    // `excludeMeterId` : le compteur remplacé occupe encore la place de son unité au moment où l'on
+    // valide son remplaçant. Sans cette exclusion, la règle « un seul compteur actif par unité et
+    // par énergie » rendrait tout remplacement impossible.
     const values = await assertRulesAndNormalize(conn, tenantId, current.property_id, {
       utilityType: current.utility_type,
       kind: current.kind,
@@ -327,7 +354,15 @@ async function replaceMeter(tenantId, userId, meterId, scopeAgentId, data) {
       defaultVarianceBearer: data.defaultVarianceBearer ?? current.default_variance_bearer,
       defaultVarianceSplit: data.defaultVarianceSplit ?? current.default_variance_split,
       notes: data.notes ?? null,
-    });
+    }, { excludeMeterId: meterId });
+
+    // L'ancien compteur quitte le service AVANT que le nouveau n'arrive : la contrainte de base
+    // « un seul compteur actif par unité et par énergie » refuserait les deux en même temps.
+    // `replaced_by_meter_id` est posé juste après, une fois l'identifiant du remplaçant connu.
+    await conn.query(
+      "UPDATE utility_meters SET status = 'remplace', replaced_at = :at WHERE id = :id AND tenant_id = :tenantId",
+      { at: data.replacedAt, id: meterId, tenantId },
+    );
 
     const [result] = await conn.query(
       `INSERT INTO utility_meters
@@ -358,8 +393,8 @@ async function replaceMeter(tenantId, userId, meterId, scopeAgentId, data) {
     const newMeterId = result.insertId;
 
     await conn.query(
-      "UPDATE utility_meters SET status = 'remplace', replaced_by_meter_id = :newId, replaced_at = :at WHERE id = :id AND tenant_id = :tenantId",
-      { newId: newMeterId, at: data.replacedAt, id: meterId, tenantId },
+      'UPDATE utility_meters SET replaced_by_meter_id = :newId WHERE id = :id AND tenant_id = :tenantId',
+      { newId: newMeterId, id: meterId, tenantId },
     );
     await conn.query(
       'UPDATE utility_meters SET parent_meter_id = :newId WHERE parent_meter_id = :oldId AND tenant_id = :tenantId',

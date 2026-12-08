@@ -107,16 +107,24 @@ export function MetersCard({
               )}
             </section>
 
-            {data.units.map((unit) => (
+            {data.units.map((unit) => {
+              // Une unité ne porte qu'un seul compteur en service par énergie : quand les deux sont
+              // pourvues, il n'y a plus rien à ajouter ici, et proposer le bouton serait un piège.
+              const taken = unit.meters.filter((m) => m.status === "actif").map((m) => m.utilityType);
+              const complete = taken.includes("sbee") && taken.includes("soneb");
+              return (
               <section key={unit.id} className="flex flex-col gap-2 rounded-lg border border-border p-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="font-label-sm text-ink">
                     {unit.code} <span className="font-normal text-ink-muted">· {unit.designation}</span>
                   </h3>
-                  {canManage && addingFor !== unit.id && (
+                  {canManage && addingFor !== unit.id && !complete && (
                     <Button variant="ghost" onClick={() => openForm(unit.id)}>
                       <Plus size={16} /> Ajouter une charge
                     </Button>
+                  )}
+                  {canManage && complete && (
+                    <span className="text-body-xs text-ink-muted">Électricité et eau déjà pourvues.</span>
                   )}
                 </div>
                 {unit.meters.length === 0 ? (
@@ -133,13 +141,15 @@ export function MetersCard({
                     propertyId={propertyId}
                     unitId={unit.id}
                     unitLabel={unit.code}
+                    takenUtilities={taken}
                     accessToken={accessToken}
                     onCreated={() => { setAddingFor(null); load(); }}
                     onCancel={() => setAddingFor(null)}
                   />
                 )}
               </section>
-            ))}
+              );
+            })}
 
             {total === 0 && (
               <p className="rounded-lg border border-border bg-surface-muted px-3 py-2.5 text-body-sm text-ink-muted">
