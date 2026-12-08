@@ -20,6 +20,7 @@ import { usePathname } from "next/navigation";
 
 const TABS = [
   { href: "/espace/charges", label: "Factures", exact: true },
+  { href: "/espace/charges/tableau", label: "Charges locatives" },
   { href: "/espace/charges/releve-mensuel", label: "Relevé du mois" },
 ];
 

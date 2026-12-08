@@ -195,3 +195,49 @@ export const saveMonthReadings = (
   apiFetch<MonthReadings>(`/api/properties/${propertyId}/readings/${month}`, {
     accessToken, method: "POST", ...jsonBody({ entries }),
   });
+
+/**
+ * Le tableau des charges locatives : tous les biens, leur configuration et le résultat du mois.
+ */
+export type BoardLine = {
+  meterId: number;
+  kind: MeterKind;
+  isShared: boolean;
+  utilityType: UtilityKind;
+  unitOfMeasure: string;
+  unitId: number | null;
+  unitCode: string | null;
+  unitDesignation: string | null;
+  decompteLabel: string | null;
+  meterNumber: string | null;
+  parentMeterId: number | null;
+  parentMeterNumber: string | null;
+  unitPrice: number | null;
+  renterName: string | null;
+  indexStart: number | null;
+  indexEnd: number | null;
+  consumption: number | null;
+  chargeId: number | null;
+  amount: number | null;
+  paid: number | null;
+  remaining: number | null;
+  chargeStatus: string | null;
+};
+
+export type BoardTotals = { amount: number; paid: number; remaining: number; read: number; toRead: number };
+
+export type ChargeBoard = {
+  month: string;
+  properties: {
+    propertyId: number;
+    code: string;
+    address: string;
+    shared: BoardLine[];
+    billable: BoardLine[];
+    totals: BoardTotals;
+  }[];
+  totals: BoardTotals;
+};
+
+export const getChargeBoard = (accessToken: string, month: string, propertyId?: number) =>
+  apiFetch<ChargeBoard>(`/api/charges-board/${month}${propertyId ? `?propertyId=${propertyId}` : ""}`, { accessToken });

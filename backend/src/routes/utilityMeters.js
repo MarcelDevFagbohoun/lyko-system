@@ -22,6 +22,8 @@
  *   GET    /api/properties/:propertyId/readings/:month   → ce qu'il y a à relever, et ce qui l'est
  *   POST   /api/properties/:propertyId/readings/:month   → enregistre la tournée, crée les charges
  *
+ *   GET    /api/charges-board/:month                     → tous les biens, configuration + résultats
+ *
  * Mêmes garde-fous que le reste du module Charges : module activé, permission `charges` en lecture,
  * `charges_enregistrer` pour tout ce qui écrit, et portefeuille de l'agent respecté.
  */
@@ -39,6 +41,7 @@ const {
 const meters = require('../services/utilityMeters');
 const setup = require('../services/utilityChargeSetup');
 const monthly = require('../services/utilityMonthlyReadings');
+const board = require('../services/utilityChargeBoard');
 const logger = require('../utils/logger');
 
 const router = Router();
@@ -176,6 +179,15 @@ router.post('/properties/:propertyId/readings/:month', async (req, res, next) =>
       req.user.tenantId, req.user.id, scopeAgentId, propertyId, month, data.entries,
     );
     res.status(201).json(result);
+  } catch (err) { next(err); }
+});
+
+router.get('/charges-board/:month', async (req, res, next) => {
+  try {
+    const month = monthParam(req.params.month);
+    const propertyId = req.query.propertyId ? intParam(req.query.propertyId, 'Identifiant du bien') : null;
+    const scopeAgentId = await resolvePropertyScope(req.user);
+    res.json(await board.getBoard(req.user.tenantId, scopeAgentId, month, { propertyId }));
   } catch (err) { next(err); }
 });
 
