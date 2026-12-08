@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Droplets, Zap, Plus, Search, Check, Trash2, Pencil, Lock, Gauge, Scale, X, ClipboardList } from "lucide-react";
+import { Droplets, Zap, Plus, Search, Check, Trash2, Pencil, Lock, Gauge, Scale, X } from "lucide-react";
 import { useAuth } from "@/lib/auth/auth-context";
 import {
   listCharges,
@@ -21,6 +21,7 @@ import type { PaymentMethod } from "@/lib/api/renters";
 import { UTILITY_TYPE_LABELS, CHARGE_STATUS_LABELS } from "@/lib/constants/charges";
 import { ApiError } from "@/lib/api/client";
 import { formatFcfa, cn, newIdempotencyKey } from "@/lib/utils";
+import { ChargesTabs } from "@/components/charges/charges-tabs";
 import { RequireAuth } from "@/components/auth/require-auth";
 import { useCan } from "@/lib/auth/use-can";
 import { UtilityAlertsCard } from "@/components/charges/utility-alerts-card";
@@ -150,15 +151,13 @@ function ChargesContent() {
             <h1 className="font-display text-headline-xl text-ink">Charges SONEB & SBEE</h1>
             <p className="text-body-md text-ink-soft">Factures d&apos;eau et d&apos;électricité à la charge des locataires.</p>
           </div>
+
+        <ChargesTabs />
+          {/* Charges locatives, étape 5 : la navigation du module est passée en onglets (voir
+              components/charges/charges-tabs.tsx). Ne restent ici que les deux écrans de l'ANCIEN
+              cycle — celui où le propriétaire règle lui-même la facture de la régie — et la saisie
+              d'une charge. */}
           <div className="flex w-fit flex-wrap gap-2">
-            {/* Charges locatives, étape 2 : le travail du mois (factures de la régie, relevés des
-                décompteurs) — mis en premier, c'est l'écran du matin. */}
-            <Link href="/espace/charges/a-faire">
-              <Button variant="secondary">
-                <ClipboardList size={18} />
-                À faire ce mois-ci
-              </Button>
-            </Link>
             <Link href="/espace/charges/point">
               <Button variant="secondary">
                 <Scale size={18} />

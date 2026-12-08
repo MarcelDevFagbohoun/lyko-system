@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { ArrowLeft, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, CheckCircle2, Building2 } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, CheckCircle2, Building2 } from "lucide-react";
 import { useAuth } from "@/lib/auth/auth-context";
 import { useCan } from "@/lib/auth/use-can";
 import { ApiError } from "@/lib/api/client";
@@ -10,6 +10,7 @@ import { getMonthTodo, currentMonth, monthLabel, shiftMonth, type MonthTodo } fr
 import { formatFcfa } from "@/lib/utils";
 import { MeterMonthPanel } from "@/components/charges/meter-month-panel";
 import { RegisteredMetersPanel } from "@/components/charges/registered-meters-panel";
+import { ChargesTabs } from "@/components/charges/charges-tabs";
 import { RequireAuth } from "@/components/auth/require-auth";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -64,11 +65,6 @@ function TodoContent() {
   return (
     <div className="min-h-screen bg-canvas">
       <div className="content-shell flex flex-col gap-6 py-10">
-        <Link href="/espace/charges" className="inline-flex w-fit items-center gap-1.5 text-body-sm text-ink-muted hover:text-ink">
-          <ArrowLeft size={16} />
-          Retour aux charges
-        </Link>
-
         <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-start">
           <div>
             <h1 className="font-display text-headline-xl text-ink">À faire ce mois-ci</h1>
@@ -87,6 +83,8 @@ function TodoContent() {
             </Button>
           </div>
         </div>
+
+        <ChargesTabs />
 
         {error && <p role="alert" className="text-body-sm text-danger-fg">{error}</p>}
         {!data && !error && <p className="text-body-sm text-ink-muted">Chargement…</p>}

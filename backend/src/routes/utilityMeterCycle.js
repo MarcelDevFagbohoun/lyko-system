@@ -28,6 +28,13 @@
  *   POST   /api/meters/:meterId/checks                        → vérifier le mois (ou corriger)
  *   DELETE /api/meter-checks/:checkId                         → erreur de saisie seulement
  *
+ * Et les écrans de suivi (étape 5) :
+ *   GET    /api/charges-recap/:month                          → récapitulatif du mois, bien par bien
+ *   GET    /api/charges-recap/:month/properties/:propertyId   → détail bien > unité > compteur + solde
+ *   GET    /api/charges-recap/:month/export.pdf               → le récapitulatif en PDF
+ *   GET    /api/charges-meters/:month/managed                 → tous les compteurs gérés du parc
+ *   GET    /api/charges-meters/:month/registered              → tous les compteurs enregistrés
+ *
  * Mêmes garde-fous que l'étape 1 : module activé, permission `charges` en lecture,
  * `charges_enregistrer` pour tout ce qui écrit, portefeuille de l'agent respecté.
  */
@@ -41,6 +48,9 @@ const { resolvePropertyScope } = require('../services/scope');
 const cycle = require('../services/utilityMeterCycle');
 const settlement = require('../services/utilityMeterSettlement');
 const checks = require('../services/utilityMeterChecks');
+const recap = require('../services/utilityMeterRecap');
+const { streamUtilityRecapPdf } = require('../services/pdf');
+const { pool } = require('../config/db');
 const {
   recordInvoiceSchema,
   updateInvoiceSchema,
@@ -300,6 +310,57 @@ router.delete('/meter-checks/:checkId', async (req, res, next) => {
     await checks.deleteCheck(req.user.tenantId, scopeAgentId, checkId);
     logger.info('Vérification de compteur supprimée', { tenantId: req.user.tenantId, checkId, by: req.user.id });
     res.status(204).end();
+  } catch (err) { next(err); }
+});
+
+// ── Écrans de suivi (étape 5) ────────────────────────────────────────────
+
+/** Les filtres sont les mêmes partout : énergie, bien, et l'état propre à chaque liste. */
+const readFilters = (query) => ({
+  utilityType: query.utilityType,
+  propertyId: query.propertyId,
+  state: query.state,
+});
+
+router.get('/charges-recap/:month', async (req, res, next) => {
+  try {
+    const scopeAgentId = await resolvePropertyScope(req.user);
+    res.json(await recap.getMonthlyRecap(req.user.tenantId, scopeAgentId, req.params.month, readFilters(req.query)));
+  } catch (err) { next(err); }
+});
+
+router.get('/charges-recap/:month/export.pdf', async (req, res, next) => {
+  try {
+    const scopeAgentId = await resolvePropertyScope(req.user);
+    const data = await recap.getMonthlyRecap(req.user.tenantId, scopeAgentId, req.params.month, readFilters(req.query));
+    const [[tenant]] = await pool.query('SELECT * FROM tenants WHERE id = :id', { id: req.user.tenantId });
+    if (!tenant) throw new ApiError(404, 'Entreprise introuvable');
+    logger.info('Récapitulatif des charges exporté', {
+      tenantId: req.user.tenantId, month: data.month, properties: data.properties.length, by: req.user.id,
+    });
+    streamUtilityRecapPdf(res, { tenant, recap: data });
+  } catch (err) { next(err); }
+});
+
+router.get('/charges-recap/:month/properties/:propertyId', async (req, res, next) => {
+  try {
+    const propertyId = intParam(req.params.propertyId, 'Identifiant du bien');
+    const scopeAgentId = await resolvePropertyScope(req.user);
+    res.json(await recap.getPropertyRecap(req.user.tenantId, scopeAgentId, propertyId, req.params.month, readFilters(req.query)));
+  } catch (err) { next(err); }
+});
+
+router.get('/charges-meters/:month/managed', async (req, res, next) => {
+  try {
+    const scopeAgentId = await resolvePropertyScope(req.user);
+    res.json(await recap.listManagedMeters(req.user.tenantId, scopeAgentId, req.params.month, readFilters(req.query)));
+  } catch (err) { next(err); }
+});
+
+router.get('/charges-meters/:month/registered', async (req, res, next) => {
+  try {
+    const scopeAgentId = await resolvePropertyScope(req.user);
+    res.json(await recap.listRegisteredMeters(req.user.tenantId, scopeAgentId, req.params.month, readFilters(req.query)));
   } catch (err) { next(err); }
 });
 
