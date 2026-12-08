@@ -14,6 +14,12 @@
  *   POST   /api/meters/:meterId/readings                      → relevé d'un décompteur (crée la facture locataire)
  *   DELETE /api/meter-readings/:readingId                     → erreur de saisie seulement
  *
+ * Et la clôture du mois (étape 3), qui tranche l'écart entre avancé et récupéré :
+ *   GET    /api/meters/:meterId/settlement/:month/preview     → ce que donnerait la clôture, sans rien écrire
+ *   GET    /api/meters/:meterId/settlement/:month             → la clôture faite, avec le détail des parts
+ *   POST   /api/meters/:meterId/settlement/:month             → clôturer
+ *   DELETE /api/meters/:meterId/settlement/:month             → rouvrir
+ *
  * Mêmes garde-fous que l'étape 1 : module activé, permission `charges` en lecture,
  * `charges_enregistrer` pour tout ce qui écrit, portefeuille de l'agent respecté.
  */
@@ -25,6 +31,7 @@ const { requireAuth, requirePermission } = require('../middleware/auth');
 const { requireChargesEnabled } = require('../middleware/chargesModule');
 const { resolvePropertyScope } = require('../services/scope');
 const cycle = require('../services/utilityMeterCycle');
+const settlement = require('../services/utilityMeterSettlement');
 const {
   recordInvoiceSchema,
   updateInvoiceSchema,
@@ -32,6 +39,11 @@ const {
   recordReadingSchema,
   deleteReadingSchema,
 } = require('../validators/utilityMeterCycle');
+const {
+  previewSettlementSchema,
+  validateSettlementSchema,
+  reopenSettlementSchema,
+} = require('../validators/utilityMeterSettlement');
 const logger = require('../utils/logger');
 
 const router = Router();
@@ -172,6 +184,53 @@ router.delete('/meter-readings/:readingId', async (req, res, next) => {
     const result = await cycle.deleteReading(req.user.tenantId, req.user.id, scopeAgentId, readingId, reason);
     logger.info('Relevé de décompteur supprimé', { tenantId: req.user.tenantId, readingId, ...result, by: req.user.id });
     res.status(204).end();
+  } catch (err) { next(err); }
+});
+
+// ── Clôture du mois (étape 3) ────────────────────────────────────────────
+
+router.get('/meters/:meterId/settlement/:month/preview', async (req, res, next) => {
+  try {
+    const meterId = intParam(req.params.meterId, 'Identifiant du compteur');
+    const options = parse(previewSettlementSchema, req.query);
+    const scopeAgentId = await resolvePropertyScope(req.user);
+    res.json(await settlement.previewSettlement(req.user.tenantId, scopeAgentId, meterId, req.params.month, options));
+  } catch (err) { next(err); }
+});
+
+router.get('/meters/:meterId/settlement/:month', async (req, res, next) => {
+  try {
+    const meterId = intParam(req.params.meterId, 'Identifiant du compteur');
+    const scopeAgentId = await resolvePropertyScope(req.user);
+    const found = await settlement.getSettlement(req.user.tenantId, scopeAgentId, meterId, req.params.month);
+    if (!found) throw new ApiError(404, 'Ce mois n’est pas clôturé sur ce compteur.');
+    res.json({ settlement: found });
+  } catch (err) { next(err); }
+});
+
+router.post('/meters/:meterId/settlement/:month', async (req, res, next) => {
+  try {
+    const meterId = intParam(req.params.meterId, 'Identifiant du compteur');
+    const data = parse(validateSettlementSchema, req.body ?? {});
+    const scopeAgentId = await resolvePropertyScope(req.user);
+    const result = await settlement.validateSettlement(req.user.tenantId, req.user.id, scopeAgentId, meterId, req.params.month, data);
+    logger.info('Clôture de charges validée', {
+      tenantId: req.user.tenantId, meterId, month: req.params.month,
+      variance: result.variance, treatment: result.treatment, bearer: result.bearer,
+      allocated: result.allocated, ownerAmount: result.ownerAmount, carriedOut: result.carriedOut, by: req.user.id,
+    });
+    res.status(201).json({ settlement: result });
+  } catch (err) { next(err); }
+});
+
+router.delete('/meters/:meterId/settlement/:month', async (req, res, next) => {
+  try {
+    const meterId = intParam(req.params.meterId, 'Identifiant du compteur');
+    const { reason } = parse(reopenSettlementSchema, req.body ?? {});
+    const scopeAgentId = await resolvePropertyScope(req.user);
+    const result = await settlement.reopenSettlement(req.user.tenantId, req.user.id, scopeAgentId, meterId, req.params.month, reason);
+    logger.info('Clôture de charges rouverte', { tenantId: req.user.tenantId, meterId, month: req.params.month, ...result, by: req.user.id });
+    res.json(result);
   } catch (err) { next(err); }
 });
 

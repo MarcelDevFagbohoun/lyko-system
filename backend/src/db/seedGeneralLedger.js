@@ -742,6 +742,24 @@ const RULES = [
       { side: 'credit', role: 'tresorerie_ou_fournisseur', formula: 'montant_total' },
     ],
   },
+  {
+    // Charges locatives, étape 3 : la clôture du mois dit qui supporte l'écart. Quand c'est le
+    // PROPRIÉTAIRE, sa part quitte l'avance (4674) pour son compte (4671) — son reversement baisse
+    // d'exactement ce montant. Quand ce sont les locataires, leurs parts passent par leurs factures
+    // (`utility_charges.loss_share_amount`) et rien n'est posté ici. Voir la migration 157.
+    operation_type: 'ecart_charges_proprietaire',
+    label: 'Écart de charges laissé au propriétaire',
+    journal: 'OD',
+    narration_template: 'Écart charges — {libelle}',
+    note:
+      "À VALIDER : contrairement à `depense_bien_proprietaire`, aucune commission n'est prélevée sur cet "
+      + "écart — ce n'est pas une prestation du cabinet, seulement une perte de fluide (ligne, parties "
+      + 'communes, unité vide) que le propriétaire assume.',
+    lines: [
+      { side: 'debit', role: 'tiers_proprietaire', formula: 'montant_total' },
+      { side: 'credit', account: '4674', formula: 'montant_total' },
+    ],
+  },
   { operation_type: 'depense_loyer_bureau', label: 'Dépense — Loyer du bureau', account: '622' },
   { operation_type: 'depense_fournitures', label: 'Dépense — Fournitures', account: '604' },
   { operation_type: 'depense_entretien', label: 'Dépense — Entretien', account: '624' },

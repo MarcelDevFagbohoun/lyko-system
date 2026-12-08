@@ -92,6 +92,86 @@ export type CycleMeter = {
   renterName: string | null;
 };
 
+export type SettlementTreatment = "reparti" | "reporte";
+
+/** La clôture d'un mois (étape 3) : ce qui a été décidé de l'écart, et par qui. */
+export type MeterSettlement = {
+  id: number;
+  meterId?: number;
+  propertyId?: number;
+  periodMonth?: string;
+  advanced?: number;
+  carriedIn?: number;
+  netAdvanced?: number;
+  recovered?: number;
+  variance: number;
+  treatment: SettlementTreatment;
+  bearer: VarianceBearer | null;
+  split: VarianceSplit | null;
+  allocated: number;
+  ownerAmount: number;
+  carriedOut: number;
+  surplusComment: string | null;
+  validatedAt: string;
+  validatedBy: string | null;
+  shares?: {
+    readingId: number;
+    unitId: number | null;
+    unitCode: string | null;
+    unitDesignation: string | null;
+    renterName: string | null;
+    consumptionAmount: number;
+    shareAmount: number;
+    chargeId: number | null;
+    chargeStatus: string | null;
+  }[];
+};
+
+/** L'aperçu : ce que donnerait la clôture avec ces choix, sans rien écrire. */
+export type SettlementPreview = {
+  month: string;
+  meterId: number;
+  utilityLabel: string;
+  paymentMode: PaymentMode | null;
+  advanced: number;
+  invoiceCount: number;
+  carriedIn: number;
+  carriedFromMonth: string | null;
+  netAdvanced: number;
+  recovered: number;
+  variance: number;
+  suggestedTreatment: SettlementTreatment;
+  suggestedBearer: VarianceBearer;
+  suggestedSplit: VarianceSplit;
+  settlement: MeterSettlement | null;
+  canValidate: boolean;
+  blockers: string[];
+  treatment: SettlementTreatment;
+  bearer: VarianceBearer | null;
+  split: VarianceSplit | null;
+  commentRequired: boolean;
+  missingReadings: { meterId: number; meterNumber: string | null; unitCode: string | null; unitDesignation: string | null }[];
+  lines: {
+    readingId: number;
+    meterId: number;
+    meterNumber: string | null;
+    unitId: number | null;
+    unitCode: string | null;
+    unitDesignation: string | null;
+    leaseId: number | null;
+    renterName: string | null;
+    consumptionAmount: number;
+    chargeId: number | null;
+    chargeAmount: number | null;
+    chargePaid: number;
+    chargeStatus: string | null;
+    shareAmount: number;
+  }[];
+  allocated: number;
+  ownerAmount: number;
+  carriedOut: number;
+};
+
 export type CycleGroup = {
   meter: CycleMeter;
   subMeters: CycleMeter[];
@@ -101,8 +181,13 @@ export type CycleGroup = {
   advanced: number;
   /** Ce que les relevés des décompteurs font payer aux locataires. */
   recovered: number;
+  /** Reporté de la dernière clôture antérieure (étape 3) : il entre dans l'écart du mois. */
+  carriedIn: number;
+  carriedFromMonth: string | null;
   /** `null` tant que facture et relevés ne sont pas tous les deux là (un écart partiel tromperait). */
   variance: number | null;
+  /** La clôture de ce mois si elle est faite, sinon `null`. */
+  settlement: MeterSettlement | null;
   todo: { invoiceMissing: boolean; unpaidInvoices: number; missingReadings: CycleMeter[] };
 };
 
@@ -259,6 +344,50 @@ export const recordMeterReading = (
     accessToken,
     method: "POST",
     ...formBody(fields, file, "photo"),
+  });
+
+export const BEARER_LABELS: Record<VarianceBearer, string> = {
+  proprietaire: "Le propriétaire",
+  locataires: "Les locataires",
+};
+
+export const SPLIT_LABELS: Record<VarianceSplit, string> = {
+  prorata: "Au prorata de la consommation",
+  parts_egales: "En parts égales",
+};
+
+export const getSettlementPreview = (
+  accessToken: string,
+  meterId: number,
+  month: string,
+  options: { treatment?: SettlementTreatment; bearer?: VarianceBearer; split?: VarianceSplit } = {},
+) => {
+  const query = new URLSearchParams(
+    Object.entries(options).filter(([, v]) => v !== undefined) as [string, string][],
+  ).toString();
+  return apiFetch<SettlementPreview>(
+    `/api/meters/${meterId}/settlement/${month}/preview${query ? `?${query}` : ""}`,
+    { accessToken },
+  );
+};
+
+export const validateSettlement = (
+  accessToken: string,
+  meterId: number,
+  month: string,
+  body: { treatment?: SettlementTreatment; bearer?: VarianceBearer; split?: VarianceSplit; surplusComment?: string | null },
+) =>
+  apiFetch<{ settlement: MeterSettlement }>(`/api/meters/${meterId}/settlement/${month}`, {
+    accessToken,
+    method: "POST",
+    ...jsonBody(body),
+  });
+
+export const reopenSettlement = (accessToken: string, meterId: number, month: string, reason?: string | null) =>
+  apiFetch<{ reopened: boolean; sharesRemoved: number }>(`/api/meters/${meterId}/settlement/${month}`, {
+    accessToken,
+    method: "DELETE",
+    ...jsonBody({ reason: reason ?? null }),
   });
 
 export const deleteMeterReading = (accessToken: string, readingId: number, reason?: string | null) =>

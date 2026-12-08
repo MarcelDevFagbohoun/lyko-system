@@ -21,6 +21,7 @@ import {
   type PropertyMonth,
   type ReadingContext,
 } from "@/lib/api/meterCycle";
+import { SettlementBlock } from "@/components/charges/settlement-block";
 import { formatFcfa } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -162,6 +163,10 @@ function GroupBlock({
   const [addingInvoice, setAddingInvoice] = React.useState(false);
   const { meter } = group;
   const isCard = meter.paymentMode === "carte";
+  // Mois clôturé (étape 3) : son écart est déjà réparti sur des factures de locataires, le serveur
+  // refuse toute modification derrière. L'écran cache donc les actions au lieu de les proposer pour
+  // rien — il faut rouvrir d'abord.
+  const locked = !!group.settlement;
 
   return (
     <section className="flex flex-col gap-3 rounded-lg border border-border bg-surface p-3">
@@ -180,7 +185,7 @@ function GroupBlock({
           <h4 className="font-label-sm text-ink-soft">
             {isCard ? "Recharges du mois" : "Facture de la régie"}
           </h4>
-          {canManage && !addingInvoice && (isCard || group.todo.invoiceMissing) && (
+          {canManage && !locked && !addingInvoice && (isCard || group.todo.invoiceMissing) && (
             <Button variant="secondary" onClick={() => setAddingInvoice(true)}>
               <Plus size={16} /> {isCard ? "Ajouter une recharge" : "Saisir la facture"}
             </Button>
@@ -202,6 +207,7 @@ function GroupBlock({
             unitOfMeasure={meter.unitOfMeasure}
             accessToken={accessToken}
             canManage={canManage}
+            locked={locked}
             onChanged={onChanged}
           />
         ))}
@@ -236,59 +242,27 @@ function GroupBlock({
               month={month}
               accessToken={accessToken}
               canManage={canManage}
+              locked={locked}
               onChanged={onChanged}
             />
           ))
         )}
       </div>
 
-      {/* ── Le compte du mois ───────────────────────────────────────── */}
-      <dl className="grid grid-cols-1 gap-2 border-t border-border pt-3 text-body-sm sm:grid-cols-3">
-        <div>
-          <dt className="text-body-xs text-ink-muted">Avancé par l&apos;entreprise</dt>
-          <dd className="font-label-sm text-ink">{formatFcfa(group.advanced)}</dd>
-        </div>
-        <div>
-          <dt className="text-body-xs text-ink-muted">Facturé aux locataires</dt>
-          <dd className="font-label-sm text-ink">{formatFcfa(group.recovered)}</dd>
-        </div>
-        <div>
-          <dt className="text-body-xs text-ink-muted">Écart</dt>
-          <dd className="font-label-sm text-ink">
-            {group.variance === null ? (
-              <span className="text-ink-muted">
-                {group.invoices.length === 0
-                  ? isCard
-                    ? "aucune recharge saisie"
-                    : "facture manquante"
-                  : "relevés incomplets"}
-              </span>
-            ) : group.variance < 0 ? (
-              <span className="text-danger-fg">{formatFcfa(group.variance)} — à vérifier</span>
-            ) : (
-              formatFcfa(group.variance)
-            )}
-          </dd>
-        </div>
-      </dl>
-      {group.variance !== null && group.variance < 0 && (
-        <p className="text-body-xs text-danger-fg">
-          Les décompteurs mesurent plus que la facture du compteur : c&apos;est presque toujours une erreur
-          de relevé ou un index mal repris, pas une vraie perte.
-        </p>
-      )}
-      {group.variance !== null && group.variance > 0 && meter.defaultVarianceBearer && (
-        <p className="text-body-xs text-ink-muted">
-          Réglage de ce compteur : l&apos;écart est supporté par{" "}
-          {meter.defaultVarianceBearer === "proprietaire" ? "le propriétaire" : "les locataires"}
-          {meter.defaultVarianceBearer === "locataires"
-            ? meter.defaultVarianceSplit === "parts_egales"
-              ? ", en parts égales"
-              : ", au prorata de la consommation"
-            : ""}
-          . Sa répartition effective arrive à l&apos;étape suivante du module.
-        </p>
-      )}
+      {/* ── Le compte du mois, et ce qu'on décide de l'écart ────────── */}
+      {/* Charges locatives, étape 3. Le bloc porte AUSSI les trois chiffres du mois (avancé,
+          facturé, écart) : les afficher une fois de plus juste au-dessus ne faisait que doubler
+          la même ligne à l'écran. */}
+      <div className="border-t border-border pt-3">
+        <SettlementBlock
+          group={group}
+          month={month}
+          isCard={isCard}
+          accessToken={accessToken}
+          canManage={canManage}
+          onChanged={onChanged}
+        />
+      </div>
     </section>
   );
 }
@@ -298,12 +272,15 @@ function InvoiceRow({
   unitOfMeasure,
   accessToken,
   canManage,
+  locked,
   onChanged,
 }: {
   invoice: MeterInvoice;
   unitOfMeasure: string;
   accessToken: string | null;
   canManage: boolean;
+  /** Mois clôturé : régler reste permis (cela ne change aucun montant), supprimer non. */
+  locked: boolean;
   onChanged: () => void;
 }) {
   const toast = useToast();
@@ -359,9 +336,11 @@ function InvoiceRow({
               <Button onClick={() => setPaying(true)}>
                 <Check size={16} /> Régler
               </Button>
-              <Button variant="ghost" aria-label="Supprimer la facture" onClick={() => setConfirmDelete(true)}>
-                <Trash2 size={16} />
-              </Button>
+              {!locked && (
+                <Button variant="ghost" aria-label="Supprimer la facture" onClick={() => setConfirmDelete(true)}>
+                  <Trash2 size={16} />
+                </Button>
+              )}
             </>
           )}
         </div>
@@ -588,6 +567,7 @@ function SubMeterRow({
   month,
   accessToken,
   canManage,
+  locked = false,
   onChanged,
 }: {
   sub: CycleMeter;
@@ -595,6 +575,8 @@ function SubMeterRow({
   month: string;
   accessToken: string | null;
   canManage: boolean;
+  /** Mois clôturé : ni relevé ajouté, ni relevé supprimé — il faut rouvrir d'abord. */
+  locked?: boolean;
   onChanged: () => void;
 }) {
   const toast = useToast();
@@ -665,12 +647,12 @@ function SubMeterRow({
               Photo
             </a>
           )}
-          {canManage && !reading && !reading_ && !blockedByLater && (
+          {canManage && !locked && !reading && !reading_ && !blockedByLater && (
             <Button variant="secondary" onClick={() => setReading(true)} disabled={sub.unitPrice == null}>
               <Camera size={16} /> Relever
             </Button>
           )}
-          {canManage && reading && (
+          {canManage && !locked && reading && (
             <Button variant="ghost" aria-label="Supprimer le relevé" onClick={() => setConfirmDelete(true)}>
               <Trash2 size={16} />
             </Button>

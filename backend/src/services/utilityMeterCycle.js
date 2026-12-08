@@ -28,23 +28,13 @@ const { assertNoDuplicatePeriod } = require('./utilityCharges');
 const { createExpense } = require('./expenses');
 const { assertUploadType, randomFileName, toProtectedFileUrl } = require('../utils/uploads');
 const { isoDate, todayIso } = require('../utils/dates');
+const { monthBounds, assertMonth } = require('../utils/periodMonth');
+// Étape 3 : un mois clôturé ne se modifie plus — son écart est déjà réparti sur des factures.
+const { assertMonthOpen } = require('./utilityMeterSettlement');
 const logger = require('../utils/logger');
 
 const UPLOADS_ROOT = path.join(__dirname, '../../uploads');
 
-const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
-
-/** Premier et dernier jour d'un mois « AAAA-MM ». */
-function monthBounds(month) {
-  const [y, m] = month.split('-').map(Number);
-  const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
-  return { start: `${month}-01`, end: `${month}-${String(last).padStart(2, '0')}` };
-}
-
-function assertMonth(month) {
-  if (!MONTH_RE.test(String(month || ''))) throw new ApiError(400, 'Mois invalide (attendu AAAA-MM)');
-  return month;
-}
 
 /** Le mois d'une date AAAA-MM-JJ (ou d'un objet Date relu en base). */
 const monthOf = (date) => isoDate(date).slice(0, 7);
@@ -188,6 +178,23 @@ async function getPropertyMonth(tenantId, scopeAgentId, propertyId, monthInput) 
   const invoices = invoiceRows.map(invoiceToPublic);
   const readings = readingRows.map(readingToPublic);
 
+  // Clôtures (étape 3) : celle du mois affiché, et le report venu de la dernière clôture antérieure,
+  // qui change le calcul de l'écart avant même qu'on clôture.
+  const [settlementRows] = await pool.query(
+    `SELECT s.*, us.first_name, us.last_name FROM utility_meter_settlements s
+     LEFT JOIN users us ON us.id = s.validated_by
+     WHERE s.tenant_id = :tenantId AND s.property_id = :propertyId AND s.period_month = :month`,
+    { tenantId, propertyId, month },
+  );
+  const [carryRows] = await pool.query(
+    `SELECT s.meter_id, s.carried_out, s.period_month FROM utility_meter_settlements s
+     JOIN (SELECT meter_id, MAX(period_month) AS m FROM utility_meter_settlements
+           WHERE tenant_id = :tenantId AND property_id = :propertyId AND period_month < :month
+           GROUP BY meter_id) last ON last.meter_id = s.meter_id AND last.m = s.period_month
+     WHERE s.tenant_id = :tenantId`,
+    { tenantId, propertyId, month },
+  );
+
   const parents = meters.filter((m) => m.kind === 'compteur');
   const groups = parents.map((parent) => {
     const children = meters.filter((m) => m.kind === 'decompteur' && m.parent_meter_id === parent.id);
@@ -204,6 +211,10 @@ async function getPropertyMonth(tenantId, scopeAgentId, propertyId, monthInput) 
     const invoiceMissing = parent.payment_mode === 'postpaye' && !parentInvoices.some((i) => i.docType === 'facture');
     const unpaidInvoices = parentInvoices.filter((i) => i.status === 'a_payer');
 
+    const settled = settlementRows.find((row) => row.meter_id === parent.id) ?? null;
+    const carry = carryRows.find((row) => row.meter_id === parent.id) ?? null;
+    const carriedIn = carry ? Number(carry.carried_out) : 0;
+
     return {
       meter: meterSummary(parent),
       subMeters: children.map(meterSummary),
@@ -211,11 +222,32 @@ async function getPropertyMonth(tenantId, scopeAgentId, propertyId, monthInput) 
       readings: childReadings,
       advanced,
       recovered,
+      // Reporté de la dernière clôture antérieure (étape 3) : il entre dans l'écart du mois.
+      carriedIn,
+      carriedFromMonth: carry ? carry.period_month : null,
+      settlement: settled
+        ? {
+            id: settled.id,
+            treatment: settled.treatment,
+            bearer: settled.bearer ?? null,
+            split: settled.split ?? null,
+            variance: Number(settled.variance),
+            allocated: Number(settled.allocated),
+            ownerAmount: Number(settled.owner_amount),
+            carriedOut: Number(settled.carried_out),
+            surplusComment: settled.surplus_comment ?? null,
+            validatedAt: settled.validated_at,
+            validatedBy: settled.first_name ? `${settled.first_name} ${settled.last_name}` : null,
+          }
+        : null,
       // L'écart brut du mois, sans aucune répartition : positif = l'entreprise a avancé plus qu'elle
       // ne récupère (pertes de ligne, parties communes, unité vide…), négatif = les décompteurs
       // mesurent plus que la facture, ce qui signale normalement une anomalie de relevé.
       // Calculé seulement quand les deux côtés sont là, sinon le chiffre induirait en erreur.
-      variance: parentInvoices.length > 0 && missingReadings.length === 0 ? advanced - recovered : null,
+      variance:
+        (parentInvoices.length > 0 || carriedIn !== 0) && missingReadings.length === 0
+          ? advanced + carriedIn - recovered
+          : null,
       todo: {
         invoiceMissing,
         unpaidInvoices: unpaidInvoices.length,
@@ -394,6 +426,7 @@ async function recordInvoice(tenantId, userId, scopeAgentId, meterId, data, file
   try {
     const meter = await loadMeterInScope(conn, tenantId, meterId, scopeAgentId);
     assertManagedParent(meter);
+    await assertMonthOpen(conn, meter, month);
 
     const docType = meter.payment_mode === 'carte' ? 'recharge' : 'facture';
     const bounds = monthBounds(month);
@@ -498,6 +531,7 @@ async function updateInvoice(tenantId, scopeAgentId, invoiceId, data) {
   if (existing.status !== 'a_payer') {
     throw new ApiError(409, 'Cette facture est déjà réglée : annulez son règlement avant de la corriger.');
   }
+  await assertMonthOpen(pool, { id: existing.meter_id, kind: 'compteur' }, existing.period_month);
   const indexStart = data.indexStart === undefined ? (existing.index_start == null ? null : Number(existing.index_start)) : data.indexStart;
   const indexEnd = data.indexEnd === undefined ? (existing.index_end == null ? null : Number(existing.index_end)) : data.indexEnd;
   if (indexEnd != null) {
@@ -592,6 +626,7 @@ async function payInvoice(tenantId, userId, scopeAgentId, invoiceId, data) {
  */
 async function deleteInvoice(tenantId, scopeAgentId, invoiceId) {
   const existing = await loadInvoiceInScope(pool, tenantId, invoiceId, scopeAgentId);
+  await assertMonthOpen(pool, { id: existing.meter_id, kind: 'compteur' }, existing.period_month);
   if (existing.status === 'payee') {
     throw new ApiError(409, 'Cette facture a été réglée : supprimez d’abord la dépense correspondante dans Comptabilité.');
   }
@@ -672,6 +707,7 @@ async function recordReading(tenantId, userId, scopeAgentId, meterId, data, file
     if (!(Number(meter.unit_price) > 0)) {
       throw new ApiError(400, 'Ce décompteur n’a pas de prix unitaire : complétez-le avant de relever.');
     }
+    await assertMonthOpen(conn, meter, month);
 
     const readingDate = data.readingDate ?? monthBounds(month).end;
     // La facture générée est datée d'aujourd'hui (`billed_at`, comme tout le socle existant) : c'est
@@ -812,6 +848,8 @@ async function deleteReading(tenantId, userId, scopeAgentId, readingId, reason) 
     );
     if (!existing) throw new ApiError(404, 'Relevé introuvable');
     await loadProperty(conn, tenantId, existing.property_id, scopeAgentId);
+    const [[parent]] = await conn.query('SELECT parent_meter_id FROM utility_meters WHERE id = :id', { id: existing.meter_id });
+    await assertMonthOpen(conn, { kind: 'decompteur', parent_meter_id: parent?.parent_meter_id }, existing.period_month);
 
     // Un relevé ne se supprime que s'il est le DERNIER du compteur : sinon l'index de début du mois
     // suivant, déjà figé, ne correspondrait plus à rien.
