@@ -17,6 +17,11 @@
  *   POST   /api/properties/:propertyId/charge-setup/shared → un compteur partagé et ses décomptes
  *   POST   /api/meters/:meterId/units                    → relier une unité de plus au partagé
  *
+ * La tournée du mois, bien par bien :
+ *
+ *   GET    /api/properties/:propertyId/readings/:month   → ce qu'il y a à relever, et ce qui l'est
+ *   POST   /api/properties/:propertyId/readings/:month   → enregistre la tournée, crée les charges
+ *
  * Mêmes garde-fous que le reste du module Charges : module activé, permission `charges` en lecture,
  * `charges_enregistrer` pour tout ce qui écrit, et portefeuille de l'agent respecté.
  */
@@ -29,9 +34,11 @@ const { resolvePropertyScope } = require('../services/scope');
 const { UTILITY_TYPE_KEYS } = require('../constants/utilityMeters');
 const {
   createMeterSchema, updateMeterSchema, replaceMeterSchema, createSharedSchema, attachUnitSchema,
+  saveReadingsSchema,
 } = require('../validators/utilityMeters');
 const meters = require('../services/utilityMeters');
 const setup = require('../services/utilityChargeSetup');
+const monthly = require('../services/utilityMonthlyReadings');
 const logger = require('../utils/logger');
 
 const router = Router();
@@ -141,6 +148,34 @@ router.post('/meters/:meterId/units', async (req, res, next) => {
       tenantId: req.user.tenantId, parentMeterId: meterId, unitId: data.unitId, by: req.user.id,
     });
     res.status(201).json({ meter });
+  } catch (err) { next(err); }
+});
+
+const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
+const monthParam = (value) => {
+  if (!MONTH_RE.test(String(value))) throw new ApiError(400, 'Mois invalide (AAAA-MM)');
+  return String(value);
+};
+
+router.get('/properties/:propertyId/readings/:month', async (req, res, next) => {
+  try {
+    const propertyId = intParam(req.params.propertyId, 'Identifiant du bien');
+    const month = monthParam(req.params.month);
+    const scopeAgentId = await resolvePropertyScope(req.user);
+    res.json(await monthly.getMonth(req.user.tenantId, scopeAgentId, propertyId, month));
+  } catch (err) { next(err); }
+});
+
+router.post('/properties/:propertyId/readings/:month', async (req, res, next) => {
+  try {
+    const propertyId = intParam(req.params.propertyId, 'Identifiant du bien');
+    const month = monthParam(req.params.month);
+    const data = parse(saveReadingsSchema, req.body);
+    const scopeAgentId = await resolvePropertyScope(req.user);
+    const result = await monthly.saveMonth(
+      req.user.tenantId, req.user.id, scopeAgentId, propertyId, month, data.entries,
+    );
+    res.status(201).json(result);
   } catch (err) { next(err); }
 });
 

@@ -20,15 +20,20 @@ import { usePathname } from "next/navigation";
 
 const TABS = [
   { href: "/espace/charges", label: "Factures", exact: true },
+  { href: "/espace/charges/releve-mensuel", label: "Relevé du mois" },
 ];
 
 export function ChargesTabs() {
   const pathname = usePathname();
 
   return (
-    // `overflow-x-auto` seul, sans barre visible : sur téléphone les cinq onglets ne tiennent pas,
-    // et les empiler ferait descendre le contenu de trois lignes à chaque écran.
-    <nav aria-label="Sections des charges" className="-mx-1 overflow-x-auto px-1">
+    // `overflow-x-auto` seul, sans barre visible : sur téléphone les onglets ne tiennent pas, et
+    // les empiler ferait descendre le contenu de plusieurs lignes à chaque écran.
+    //
+    // Pas de marge négative : `-mx-1` faisait dépasser la barre de 4 px de chaque côté de son
+    // conteneur, donc 4 px de défilement horizontal sur toute la page. Le `px-1` suffit à laisser
+    // respirer l'anneau de focus du premier et du dernier onglet.
+    <nav aria-label="Sections des charges" className="overflow-x-auto px-1">
       <ul className="flex w-max min-w-full gap-1 border-b border-border">
         {TABS.map((tab) => {
           const active = tab.exact ? pathname === tab.href : pathname.startsWith(tab.href);

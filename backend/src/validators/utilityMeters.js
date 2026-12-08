@@ -94,10 +94,21 @@ const createSharedSchema = z.object({
 
 const attachUnitSchema = sharedLineSchema.extend({ startIndexDate: dateSchema });
 
+/**
+ * La tournée du mois : un index final par compteur relevé. L'index de DÉPART n'est jamais envoyé
+ * par le client — le serveur le prend sur le relevé précédent, sinon deux mois pourraient se
+ * recouvrir ou laisser un trou.
+ */
+const saveReadingsSchema = z.object({
+  entries: z.array(z.object({ meterId: idSchema, indexEnd: indexSchema }))
+    .min(1, 'Saisissez au moins un index'),
+});
+
 module.exports = {
   createMeterSchema,
   updateMeterSchema,
   replaceMeterSchema,
   createSharedSchema,
   attachUnitSchema,
+  saveReadingsSchema,
 };

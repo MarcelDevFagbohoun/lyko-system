@@ -148,3 +148,50 @@ export const createSharedMeter = (accessToken: string, propertyId: number, body:
 
 export const attachUnitToMeter = (accessToken: string, meterId: number, body: SharedLineInput & { startIndexDate: string }) =>
   apiFetch<{ meter: Meter }>(`/api/meters/${meterId}/units`, { accessToken, method: "POST", ...jsonBody(body) });
+
+/**
+ * La tournée du mois, bien par bien (refonte du 2026-12-08). L'index de DÉPART n'est jamais envoyé
+ * par le client : le serveur le prend sur le relevé précédent, sinon deux mois pourraient se
+ * recouvrir ou laisser un trou.
+ */
+export type ReadingLine = {
+  meterId: number;
+  kind: MeterKind;
+  isShared: boolean;
+  utilityType: UtilityKind;
+  unitOfMeasure: string;
+  meterNumber: string | null;
+  decompteLabel: string | null;
+  parentMeterId: number | null;
+  unitId: number | null;
+  unitCode: string | null;
+  unitDesignation: string | null;
+  unitPrice: number | null;
+  indexStart: number;
+  lastMonth: string | null;
+  /** Un relevé postérieur existe : on n'insère pas avant lui. Contient le mois en cause. */
+  blockedByLaterReading: string | null;
+  alreadyRead: { id: number; indexEnd: number; amount: number } | null;
+  leaseId: number | null;
+  renterName: string | null;
+};
+
+export type MonthReadings = {
+  property: { id: number; code: string; address: string };
+  month: string;
+  shared: (ReadingLine & { decomptes: ReadingLine[] })[];
+  personal: ReadingLine[];
+};
+
+export const getMonthReadings = (accessToken: string, propertyId: number, month: string) =>
+  apiFetch<MonthReadings>(`/api/properties/${propertyId}/readings/${month}`, { accessToken });
+
+export const saveMonthReadings = (
+  accessToken: string,
+  propertyId: number,
+  month: string,
+  entries: { meterId: number; indexEnd: number }[],
+) =>
+  apiFetch<MonthReadings>(`/api/properties/${propertyId}/readings/${month}`, {
+    accessToken, method: "POST", ...jsonBody({ entries }),
+  });
