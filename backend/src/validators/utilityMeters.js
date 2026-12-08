@@ -35,6 +35,8 @@ const meterFields = {
   unitPrice: priceSchema.optional().nullable(),
   // Le numéro peut manquer à la reprise d'un parc existant : il reste à compléter, sans bloquer.
   meterNumber: optionalText(50),
+  // Le repère collé sur un décompteur (« A », « B »…). Absent, le serveur en propose un.
+  decompteLabel: optionalText(8),
   startIndex: indexSchema.default(0),
   startIndexDate: dateSchema,
   defaultVarianceBearer: z.enum(VARIANCE_BEARER_KEYS).optional().nullable(),
@@ -54,6 +56,7 @@ const updateMeterSchema = z.object(meterFields);
 const replaceMeterSchema = z.object({
   replacedAt: dateSchema,
   meterNumber: optionalText(50),
+  decompteLabel: optionalText(8),
   startIndex: indexSchema.default(0),
   paymentMode: z.enum(PAYMENT_MODE_KEYS).optional().nullable(),
   billingOwner: z.enum(BILLING_OWNER_KEYS).optional().nullable(),
@@ -64,4 +67,37 @@ const replaceMeterSchema = z.object({
   notes: optionalText(255),
 });
 
-module.exports = { createMeterSchema, updateMeterSchema, replaceMeterSchema };
+/**
+ * Configuration des charges d'un bien : un compteur partagé et les unités qu'il alimente, saisis
+ * ensemble. `billingOwner` n'y figure pas — un compteur partagé est par définition avancé par
+ * l'entreprise, le service le fixe lui-même.
+ */
+const sharedLineSchema = z.object({
+  unitId: idSchema,
+  unitPrice: priceSchema,
+  decompteLabel: optionalText(8),
+  meterNumber: optionalText(50),
+  startIndex: indexSchema.default(0),
+  startIndexDate: dateSchema.optional().nullable(),
+  notes: optionalText(255),
+});
+
+const createSharedSchema = z.object({
+  utilityType: z.enum(UTILITY_TYPE_KEYS, { errorMap: () => ({ message: "Choisissez l'énergie : électricité (SBEE) ou eau (SONEB)" }) }),
+  paymentMode: z.enum(PAYMENT_MODE_KEYS, { errorMap: () => ({ message: 'Précisez si le compteur est à carte ou postpayé' }) }),
+  meterNumber: optionalText(50),
+  startIndex: indexSchema.default(0),
+  startIndexDate: dateSchema,
+  notes: optionalText(255),
+  lines: z.array(sharedLineSchema).min(1, 'Choisissez au moins une unité reliée à ce compteur'),
+});
+
+const attachUnitSchema = sharedLineSchema.extend({ startIndexDate: dateSchema });
+
+module.exports = {
+  createMeterSchema,
+  updateMeterSchema,
+  replaceMeterSchema,
+  createSharedSchema,
+  attachUnitSchema,
+};

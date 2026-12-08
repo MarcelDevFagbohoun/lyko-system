@@ -19,7 +19,7 @@ const { unitOf } = require('../constants/utilityMeters');
 
 const METER_SELECT = `
   m.id, m.property_id, m.unit_id, m.utility_type, m.kind, m.payment_mode, m.billing_owner,
-  m.parent_meter_id, m.unit_price, m.meter_number, m.start_index, m.start_index_date,
+  m.parent_meter_id, m.unit_price, m.meter_number, m.decompte_label, m.start_index, m.start_index_date,
   m.default_variance_bearer, m.default_variance_split, m.status, m.replaced_by_meter_id, m.replaced_at,
   m.notes, m.created_at,
   u.code AS unit_code, u.designation AS unit_designation,
@@ -50,6 +50,9 @@ function toPublic(row) {
     parentIsManaged: row.parent_billing_owner ? row.parent_billing_owner === 'entreprise' : null,
     unitPrice: row.unit_price == null ? null : Number(row.unit_price),
     meterNumber: row.meter_number,
+    // Le repère collé sur le compteur (« A », « B »…) : c'est par lui que l'agent le reconnaît
+    // pendant sa tournée, pas par son numéro de série.
+    decompteLabel: row.decompte_label ?? null,
     startIndex: Number(row.start_index),
     startIndexDate: row.start_index_date,
     defaultVarianceBearer: row.default_variance_bearer,
@@ -82,6 +85,19 @@ async function loadMeter(conn, tenantId, meterId, scopeAgentId) {
  * décompteur jamais de mode de paiement : laisser traîner ces valeurs rendrait l'affichage et les
  * calculs des étapes suivantes ambigus.
  */
+/**
+ * Le repère collé sur un décompteur : « A », « B », « C ». Mis en majuscules et débarrassé de ses
+ * espaces pour que « a » et « A » ne cohabitent pas sous le même compteur partagé — l'unicité est
+ * tenue par la base, qui compare des chaînes.
+ */
+function normalizeDecompteLabel(value) {
+  if (value == null) return null;
+  const label = String(value).trim().toUpperCase();
+  if (label === '') return null;
+  if (label.length > 8) throw new ApiError(400, 'Le repère de décompte fait au plus 8 caractères (ex. « A », « B1 »).');
+  return label;
+}
+
 async function assertRulesAndNormalize(conn, tenantId, propertyId, data, { excludeMeterId = null } = {}) {
   if (data.unitId != null) {
     const [[unit]] = await conn.query(
@@ -154,6 +170,7 @@ async function assertRulesAndNormalize(conn, tenantId, propertyId, data, { exclu
     // pas poser la question.
     return {
       ...data,
+      decompteLabel: normalizeDecompteLabel(data.decompteLabel),
       paymentMode: null,
       billingOwner: null,
       defaultVarianceBearer: null,
@@ -171,6 +188,9 @@ async function assertRulesAndNormalize(conn, tenantId, propertyId, data, { exclu
     ...data,
     parentMeterId: null,
     unitPrice: null,
+    // Un repère n'a de sens que sous un compteur partagé : un compteur qui n'est rattaché à rien
+    // EST le compteur de son unité, il n'y a pas d'étiquette à lire pour le distinguer.
+    decompteLabel: null,
     // Sans objet pour un compteur payé par le locataire : il n'y a ni facture d'entreprise ni écart.
     defaultVarianceBearer: managed ? data.defaultVarianceBearer : null,
     defaultVarianceSplit: managed ? data.defaultVarianceSplit : null,
@@ -227,43 +247,59 @@ async function listParentCandidates(tenantId, propertyId, utilityType, scopeAgen
   return rows.map(toPublic);
 }
 
+/**
+ * Valide puis insère un compteur, DANS la transaction qu'on lui passe. Extrait de `createMeter`
+ * pour que la configuration des charges d'un bien — un compteur partagé et ses décomptes — puisse
+ * enregistrer plusieurs compteurs d'un coup, sans qu'un parent créé puisse survivre à l'échec de
+ * l'un de ses décomptes.
+ */
+async function insertMeter(conn, tenantId, userId, propertyId, data) {
+  const values = await assertRulesAndNormalize(conn, tenantId, propertyId, data);
+  const [result] = await conn.query(
+    `INSERT INTO utility_meters
+       (tenant_id, property_id, unit_id, utility_type, kind, payment_mode, billing_owner,
+        parent_meter_id, unit_price, meter_number, decompte_label, start_index, start_index_date,
+        default_variance_bearer, default_variance_split, notes, created_by)
+     VALUES (:tenantId, :propertyId, :unitId, :utilityType, :kind, :paymentMode, :billingOwner,
+             :parentMeterId, :unitPrice, :meterNumber, :decompteLabel, :startIndex, :startIndexDate,
+             :defaultVarianceBearer, :defaultVarianceSplit, :notes, :createdBy)`,
+    {
+      tenantId, propertyId,
+      unitId: values.unitId ?? null,
+      utilityType: values.utilityType,
+      kind: values.kind,
+      paymentMode: values.paymentMode ?? null,
+      billingOwner: values.billingOwner ?? null,
+      parentMeterId: values.parentMeterId ?? null,
+      unitPrice: values.unitPrice ?? null,
+      meterNumber: values.meterNumber ?? null,
+      decompteLabel: values.decompteLabel ?? null,
+      startIndex: values.startIndex ?? 0,
+      startIndexDate: values.startIndexDate,
+      defaultVarianceBearer: values.defaultVarianceBearer ?? null,
+      defaultVarianceSplit: values.defaultVarianceSplit ?? null,
+      notes: values.notes ?? null,
+      createdBy: userId,
+    },
+  );
+  return result.insertId;
+}
+
+async function getMeterById(id, db = pool) {
+  const [rows] = await db.query(
+    `SELECT ${METER_SELECT} FROM utility_meters m ${METER_JOINS} WHERE m.id = :id`, { id },
+  );
+  return rows[0] ? toPublic(rows[0]) : null;
+}
+
 async function createMeter(tenantId, userId, propertyId, scopeAgentId, data) {
   const conn = await pool.getConnection();
   try {
     await loadProperty(conn, tenantId, propertyId, scopeAgentId);
     await conn.beginTransaction();
-    const values = await assertRulesAndNormalize(conn, tenantId, propertyId, data);
-    const [result] = await conn.query(
-      `INSERT INTO utility_meters
-         (tenant_id, property_id, unit_id, utility_type, kind, payment_mode, billing_owner,
-          parent_meter_id, unit_price, meter_number, start_index, start_index_date,
-          default_variance_bearer, default_variance_split, notes, created_by)
-       VALUES (:tenantId, :propertyId, :unitId, :utilityType, :kind, :paymentMode, :billingOwner,
-               :parentMeterId, :unitPrice, :meterNumber, :startIndex, :startIndexDate,
-               :defaultVarianceBearer, :defaultVarianceSplit, :notes, :createdBy)`,
-      {
-        tenantId, propertyId,
-        unitId: values.unitId ?? null,
-        utilityType: values.utilityType,
-        kind: values.kind,
-        paymentMode: values.paymentMode ?? null,
-        billingOwner: values.billingOwner ?? null,
-        parentMeterId: values.parentMeterId ?? null,
-        unitPrice: values.unitPrice ?? null,
-        meterNumber: values.meterNumber ?? null,
-        startIndex: values.startIndex ?? 0,
-        startIndexDate: values.startIndexDate,
-        defaultVarianceBearer: values.defaultVarianceBearer ?? null,
-        defaultVarianceSplit: values.defaultVarianceSplit ?? null,
-        notes: values.notes ?? null,
-        createdBy: userId,
-      },
-    );
+    const id = await insertMeter(conn, tenantId, userId, propertyId, data);
     await conn.commit();
-    const [rows] = await pool.query(
-      `SELECT ${METER_SELECT} FROM utility_meters m ${METER_JOINS} WHERE m.id = :id`, { id: result.insertId },
-    );
-    return toPublic(rows[0]);
+    return getMeterById(id);
   } catch (err) {
     await conn.rollback().catch(() => {});
     throw err;
@@ -292,7 +328,7 @@ async function updateMeter(tenantId, userId, meterId, scopeAgentId, data) {
       `UPDATE utility_meters SET
          unit_id = :unitId, payment_mode = :paymentMode, billing_owner = :billingOwner,
          parent_meter_id = :parentMeterId, unit_price = :unitPrice, meter_number = :meterNumber,
-         start_index = :startIndex, start_index_date = :startIndexDate,
+         decompte_label = :decompteLabel, start_index = :startIndex, start_index_date = :startIndexDate,
          default_variance_bearer = :defaultVarianceBearer, default_variance_split = :defaultVarianceSplit,
          notes = :notes
        WHERE id = :id AND tenant_id = :tenantId`,
@@ -304,6 +340,7 @@ async function updateMeter(tenantId, userId, meterId, scopeAgentId, data) {
         parentMeterId: values.parentMeterId ?? null,
         unitPrice: values.unitPrice ?? null,
         meterNumber: values.meterNumber ?? null,
+        decompteLabel: values.decompteLabel ?? null,
         startIndex: values.startIndex ?? 0,
         startIndexDate: values.startIndexDate,
         defaultVarianceBearer: values.defaultVarianceBearer ?? null,
@@ -349,6 +386,9 @@ async function replaceMeter(tenantId, userId, meterId, scopeAgentId, data) {
       parentMeterId: data.parentMeterId ?? current.parent_meter_id,
       unitPrice: data.unitPrice ?? (current.unit_price == null ? null : Number(current.unit_price)),
       meterNumber: data.meterNumber,
+      // Le repère suit le compteur remplacé : c'est l'emplacement qu'il désigne, pas l'appareil.
+      // Le décompte « A » reste « A » quand on change le boîtier.
+      decompteLabel: data.decompteLabel ?? current.decompte_label,
       startIndex: data.startIndex ?? 0,
       startIndexDate: data.replacedAt,
       defaultVarianceBearer: data.defaultVarianceBearer ?? current.default_variance_bearer,
@@ -367,10 +407,10 @@ async function replaceMeter(tenantId, userId, meterId, scopeAgentId, data) {
     const [result] = await conn.query(
       `INSERT INTO utility_meters
          (tenant_id, property_id, unit_id, utility_type, kind, payment_mode, billing_owner,
-          parent_meter_id, unit_price, meter_number, start_index, start_index_date,
+          parent_meter_id, unit_price, meter_number, decompte_label, start_index, start_index_date,
           default_variance_bearer, default_variance_split, notes, created_by)
        VALUES (:tenantId, :propertyId, :unitId, :utilityType, :kind, :paymentMode, :billingOwner,
-               :parentMeterId, :unitPrice, :meterNumber, :startIndex, :startIndexDate,
+               :parentMeterId, :unitPrice, :meterNumber, :decompteLabel, :startIndex, :startIndexDate,
                :defaultVarianceBearer, :defaultVarianceSplit, :notes, :createdBy)`,
       {
         tenantId, propertyId: current.property_id,
@@ -382,6 +422,7 @@ async function replaceMeter(tenantId, userId, meterId, scopeAgentId, data) {
         parentMeterId: values.parentMeterId ?? null,
         unitPrice: values.unitPrice ?? null,
         meterNumber: values.meterNumber ?? null,
+        decompteLabel: values.decompteLabel ?? null,
         startIndex: values.startIndex ?? 0,
         startIndexDate: data.replacedAt,
         defaultVarianceBearer: values.defaultVarianceBearer ?? null,
@@ -441,4 +482,8 @@ module.exports = {
   updateMeter,
   replaceMeter,
   deleteMeter,
+  // Pour la configuration des charges d'un bien, qui enregistre un compteur partagé et ses
+  // décomptes dans une seule transaction.
+  insertMeter,
+  getMeterById,
 };

@@ -20,10 +20,6 @@ import { usePathname } from "next/navigation";
 
 const TABS = [
   { href: "/espace/charges", label: "Factures", exact: true },
-  { href: "/espace/charges/a-faire", label: "À faire" },
-  { href: "/espace/charges/compteurs-geres", label: "Compteurs gérés" },
-  { href: "/espace/charges/compteurs-enregistres", label: "Compteurs enregistrés" },
-  { href: "/espace/charges/recapitulatif", label: "Récapitulatif" },
 ];
 
 export function ChargesTabs() {

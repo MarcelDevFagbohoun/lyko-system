@@ -10,6 +10,13 @@
  *   POST   /api/meters/:meterId/replace                  → changement de compteur (garde l'historique)
  *   DELETE /api/meters/:meterId                          → erreur de saisie seulement
  *
+ * Configuration des charges du bien (refonte du 2026-12-08), qui part du compteur et désigne les
+ * unités qu'il alimente, au lieu de rattacher chaque décompteur à un parent :
+ *
+ *   GET    /api/properties/:propertyId/charge-setup      → unités, compteurs partagés et personnels
+ *   POST   /api/properties/:propertyId/charge-setup/shared → un compteur partagé et ses décomptes
+ *   POST   /api/meters/:meterId/units                    → relier une unité de plus au partagé
+ *
  * Mêmes garde-fous que le reste du module Charges : module activé, permission `charges` en lecture,
  * `charges_enregistrer` pour tout ce qui écrit, et portefeuille de l'agent respecté.
  */
@@ -20,8 +27,11 @@ const { requireAuth, requirePermission } = require('../middleware/auth');
 const { requireChargesEnabled } = require('../middleware/chargesModule');
 const { resolvePropertyScope } = require('../services/scope');
 const { UTILITY_TYPE_KEYS } = require('../constants/utilityMeters');
-const { createMeterSchema, updateMeterSchema, replaceMeterSchema } = require('../validators/utilityMeters');
+const {
+  createMeterSchema, updateMeterSchema, replaceMeterSchema, createSharedSchema, attachUnitSchema,
+} = require('../validators/utilityMeters');
 const meters = require('../services/utilityMeters');
+const setup = require('../services/utilityChargeSetup');
 const logger = require('../utils/logger');
 
 const router = Router();
@@ -97,6 +107,40 @@ router.delete('/meters/:meterId', async (req, res, next) => {
     await meters.deleteMeter(req.user.tenantId, meterId, scopeAgentId);
     logger.info('Compteur supprimé', { tenantId: req.user.tenantId, meterId, by: req.user.id });
     res.status(204).end();
+  } catch (err) { next(err); }
+});
+
+router.get('/properties/:propertyId/charge-setup', async (req, res, next) => {
+  try {
+    const propertyId = intParam(req.params.propertyId, 'Identifiant du bien');
+    const scopeAgentId = await resolvePropertyScope(req.user);
+    res.json(await setup.getSetup(req.user.tenantId, propertyId, scopeAgentId));
+  } catch (err) { next(err); }
+});
+
+router.post('/properties/:propertyId/charge-setup/shared', async (req, res, next) => {
+  try {
+    const propertyId = intParam(req.params.propertyId, 'Identifiant du bien');
+    const data = parse(createSharedSchema, req.body);
+    const scopeAgentId = await resolvePropertyScope(req.user);
+    const result = await setup.createShared(req.user.tenantId, req.user.id, propertyId, scopeAgentId, data);
+    logger.info('Compteur partagé configuré', {
+      tenantId: req.user.tenantId, propertyId, units: data.lines.length, by: req.user.id,
+    });
+    res.status(201).json(result);
+  } catch (err) { next(err); }
+});
+
+router.post('/meters/:meterId/units', async (req, res, next) => {
+  try {
+    const meterId = intParam(req.params.meterId, 'Identifiant du compteur');
+    const data = parse(attachUnitSchema, req.body);
+    const scopeAgentId = await resolvePropertyScope(req.user);
+    const meter = await setup.attachUnit(req.user.tenantId, req.user.id, meterId, scopeAgentId, data);
+    logger.info('Unité reliée à un compteur partagé', {
+      tenantId: req.user.tenantId, parentMeterId: meterId, unitId: data.unitId, by: req.user.id,
+    });
+    res.status(201).json({ meter });
   } catch (err) { next(err); }
 });
 
