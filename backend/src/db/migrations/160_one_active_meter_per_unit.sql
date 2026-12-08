@@ -35,11 +35,18 @@
 -- Une fois les doublons résolus, relancer `npm run db:migrate` : le runner reprend où il s'est
 -- arrêté.
 
+-- ── Pourquoi VIRTUAL, et pourquoi un seul ALTER ─────────────────────────────────────────────────
+-- Une colonne générée STORED oblige MySQL 8 à RECONSTRUIRE la table (ALGORITHM=COPY). Or
+-- `utility_meters` porte deux clés étrangères vers elle-même (`parent_meter_id` et
+-- `replaced_by_meter_id`) : la reconstruction les recrée vers la table temporaire et échoue sur
+-- « Cannot add foreign key constraint ». MariaDB, lui, l'accepte — d'où une migration qui passait
+-- en développement et cassait en intégration continue (constaté le 2026-12-08).
+--
+-- VIRTUAL ne stocke rien : la colonne s'ajoute sans copie, et son index unique se construit en
+-- place. Les deux opérations tiennent dans un seul ALTER, donc une seule passe sur la table.
 ALTER TABLE utility_meters
   ADD COLUMN active_unit_slot VARCHAR(32)
     GENERATED ALWAYS AS (
       IF(status = 'actif' AND unit_id IS NOT NULL, CONCAT(unit_id, '-', utility_type), NULL)
-    ) STORED;
-
-ALTER TABLE utility_meters
+    ) VIRTUAL,
   ADD UNIQUE KEY uq_meters_active_unit_slot (active_unit_slot);
