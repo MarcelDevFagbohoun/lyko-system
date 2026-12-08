@@ -82,6 +82,50 @@ docker compose -f compose.prod.yml logs -f api          # vérifier les migratio
 - Si `PUBLIC_API_URL` change, le rebuild de `web` est **obligatoire** (valeur figée dans le
   bundle client) — `up -d` seul ne suffit pas.
 
+### Migrations : lancer, vérifier, reprendre
+
+Depuis le dossier `backend/` (ou dans le conteneur `api`) :
+
+```bash
+npm run db:migrate          # applique les migrations en attente
+npm run db:migrate:status   # liste l'état de chacune
+```
+
+`status` affiche trois états :
+
+| Marque | Signification |
+|---|---|
+| `[x]` | appliquée |
+| `[ ]` | en attente |
+| `[~]` | **interrompue** — certaines instructions sont passées, pas toutes |
+
+Une migration `[~]` se relance simplement avec `npm run db:migrate`, une fois corrigée la cause de
+l'échec : le runner reprend à l'instruction qui a échoué et ne rejoue pas celles déjà franchies.
+
+> **Pourquoi ce suivi instruction par instruction ?** MySQL valide le DDL immédiatement : aucun
+> ROLLBACK ne défait un `CREATE TABLE`. Une migration qui échoue après avoir créé une table laissait
+> donc la base à moitié migrée *et* non enregistrée, et la relance butait sur « Table already
+> exists » (constaté le 2026-12-08 sur la migration 155). Le runner enregistre désormais chaque
+> instruction franchie dans `_migration_steps`, ce qui rend la reprise automatique.
+>
+> En contrepartie, **une suite de `INSERT`/`UPDATE` dans une migration doit être rejouable**
+> (`NOT EXISTS`, `INSERT IGNORE`…) : annulée, elle est réexécutée entière.
+
+### Redémarrer les services
+
+```bash
+docker compose -f compose.prod.yml restart api      # API seule
+docker compose -f compose.prod.yml restart db       # base de données
+docker compose -f compose.prod.yml ps               # état et santé des conteneurs
+```
+
+Hors Docker, si MariaDB tourne en service système :
+
+```bash
+sudo systemctl restart mariadb
+sudo systemctl status mariadb
+```
+
 ## 4. Sauvegardes
 
 `deploy/backup-db.sh` fait une sauvegarde **complète** : dump `mysqldump --single-transaction`
