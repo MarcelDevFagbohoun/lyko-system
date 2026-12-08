@@ -11,6 +11,8 @@ const logger = require('../utils/logger');
 const charges = require('../services/utilityCharges');
 const { requireChargesEnabled } = require('../middleware/chargesModule');
 const { isoDate } = require('../utils/dates');
+const { pool } = require('../config/db');
+const { streamChargeInvoicePdf } = require('../services/pdf');
 
 const router = Router();
 // Catalogue de permissions dédié depuis l'étape 3 (`charges`, par défaut
@@ -183,6 +185,43 @@ router.patch('/:id', async (req, res, next) => {
     const scopeAgentId = await resolvePropertyScope(req.user);
     const row = await charges.updateCharge(req.user.tenantId, id, scopeAgentId, parsed.data);
     res.json({ charge: toPublicCharge(row) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// GET /api/charges/:id/invoice.pdf — la FACTURE remise au locataire, dès le calcul de sa charge et
+// avant tout règlement : ce qu'il doit, et d'où ça vient (index, consommation, tarif). Le REÇU d'un
+// règlement déjà encaissé est un autre document (`streamChargeReceiptPdf`, espace locataire).
+router.get('/:id/invoice.pdf', async (req, res, next) => {
+  const id = parseId(req);
+  if (id === null) return next(new ApiError(400, 'Identifiant invalide'));
+
+  try {
+    const scopeAgentId = await resolvePropertyScope(req.user);
+    // `loadCharge` applique le portefeuille de l'agent et renvoie 404 — jamais 403 — hors périmètre.
+    // `getChargeRow`, lui, ne filtre que sur l'entreprise : l'utiliser seul laisserait un agent
+    // restreint télécharger la facture d'un bien qu'il ne gère pas.
+    await charges.loadCharge(pool, req.user.tenantId, id, scopeAgentId);
+    const charge = await charges.getChargeRow(req.user.tenantId, id);
+    if (!charge) throw new ApiError(404, 'Facture introuvable');
+    const [[tenant]] = await pool.query('SELECT * FROM tenants WHERE id = :id', { id: req.user.tenantId });
+    if (!tenant) throw new ApiError(404, 'Entreprise introuvable');
+    // Le compteur qui a produit cette charge, pour nommer le décompte et son numéro sur la facture.
+    const [[meter]] = await pool.query(
+      `SELECT m.meter_number, m.decompte_label FROM utility_meter_readings r
+         JOIN utility_meters m ON m.id = r.meter_id
+        WHERE r.charge_id = :id LIMIT 1`,
+      { id },
+    );
+    logger.info('Facture de charges exportée', { tenantId: req.user.tenantId, chargeId: id, by: req.user.id });
+    streamChargeInvoicePdf(res, {
+      tenant,
+      renter: { first_name: charge.renter_first_name, last_name: charge.renter_last_name },
+      charge,
+      paid: Number(charge.paid_total || 0),
+      meter: meter ?? null,
+    });
   } catch (err) {
     next(err);
   }

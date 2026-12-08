@@ -13,7 +13,7 @@ const { requirePortalToken } = require('../middleware/portalAuth');
 const { portalComplaintSchema } = require('../validators/portal');
 const { UNIT_DESIGNATIONS } = require('../constants/properties');
 const { computeArrears, buildRentStrip, paymentPeriodKey } = require('../services/rentTracking');
-const { streamReceiptPdf, streamChargeReceiptPdf, streamLeaseContractPdf, streamMoveInPdf, streamMoveOutPdf } = require('../services/pdf');
+const { streamReceiptPdf, streamChargeReceiptPdf, streamChargeInvoicePdf, streamLeaseContractPdf, streamMoveInPdf, streamMoveOutPdf } = require('../services/pdf');
 const { loadContractRow, toPublicContract } = require('../services/leaseContract');
 const {
   normalizeStoredItems,
@@ -206,6 +206,20 @@ router.get('/:token/charge-payments/:paymentId/receipt.pdf', async (req, res, ne
     const { id: renterId, tenantId } = req.portalRenter;
     const { tenant, renter, row } = await portal.getChargeReceiptData(tenantId, renterId, paymentId);
     streamChargeReceiptPdf(res, { tenant, renter, charge: row, payment: row });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// GET /api/portal/:token/charges/:chargeId/invoice.pdf — SA facture de charges, dès son émission
+// et avant tout règlement : ce qu'il doit, avec les index relevés pour qu'il vérifie son compteur.
+router.get('/:token/charges/:chargeId/invoice.pdf', async (req, res, next) => {
+  const chargeId = Number(req.params.chargeId);
+  if (!Number.isInteger(chargeId) || chargeId <= 0) return next(new ApiError(400, 'Identifiant invalide'));
+  try {
+    const { id: renterId, tenantId } = req.portalRenter;
+    const { tenant, renter, row, meter, paid } = await portal.getChargeInvoiceData(tenantId, renterId, chargeId);
+    streamChargeInvoicePdf(res, { tenant, renter, charge: row, paid, meter });
   } catch (err) {
     next(err);
   }

@@ -689,6 +689,77 @@ function streamChargeReceiptPdf(res, { tenant, renter, charge, payment }) {
  * `streamChargeReceiptPdf` — fonctionne donc aussi pour les versements déjà enregistrés avant cette
  * fonctionnalité (décision explicite de l'utilisateur).
  */
+/**
+ * FACTURE de charges locatives (refonte du 2026-12-08) : remise au locataire dès que sa charge du
+ * mois est calculée, avant tout règlement. Elle dit ce qu'il doit et d'où ça vient — index de début
+ * et de fin, consommation, tarif — pour qu'il puisse vérifier lui-même sur son compteur.
+ *
+ * À ne pas confondre avec `streamChargeReceiptPdf`, qui atteste d'un règlement DÉJÀ reçu. Ici rien
+ * n'est encaissé : pas de tampon « payé », et le total est ce qui reste dû.
+ */
+function streamChargeInvoicePdf(res, { tenant, renter, charge, paid = 0, meter = null }) {
+  const fluide = charge.utility_type === 'soneb' ? 'SONEB (eau)' : 'SBEE (électricité)';
+  const measure = charge.utility_type === 'soneb' ? 'm3' : 'kWh';
+  const issuedOn = formatDateFr(isoDay(charge.billed_at));
+  const amount = Number(charge.amount);
+  const already = Number(paid) || 0;
+  const remaining = Math.max(0, amount - already);
+  const consumption = Number(charge.reading_end) - Number(charge.reading_start);
+  const designation = meter?.decompte_label ? `Décompte ${meter.decompte_label}` : `Consommation ${fluide}`;
+
+  const rows = [[
+    designation,
+    `${formatDateFr(isoDay(charge.period_start))} au ${formatDateFr(isoDay(charge.period_end))}`,
+    `${Number(charge.reading_start)} -> ${Number(charge.reading_end)} ${measure}`,
+    `${consumption} ${measure} x ${D.fcfa(charge.unit_price)}`,
+    D.fcfa(amount),
+  ]];
+
+  renderReceiptDocument(res, {
+    tenant,
+    filename: `facture-charges-${charge.id}.pdf`,
+    title: 'FACTURE DE CHARGES',
+    subtitle: fluide,
+    meta: [['N° de facture', `CHG-F-${charge.id}`], ['Émise le', issuedOn]],
+    intro: { prefix: 'Montant dû au titre de la période, émis le ', bold: issuedOn },
+    parties: [
+      ['Locataire', `${renter.first_name} ${renter.last_name}`],
+      ['Compteur', meter?.meter_number || 'Non renseigné'],
+      ['Bailleur / mandataire', tenant.company_name],
+    ],
+    detailLabel: 'Détail du calcul',
+    lines: {
+      columns: [
+        { label: 'Désignation', width: 120 },
+        { label: 'Période', width: 125 },
+        { label: 'Index', width: 110 },
+        { label: 'Calcul', width: 95 },
+        { label: 'Montant', width: 75, align: 'right', bold: true },
+      ],
+      rows,
+    },
+    // Un règlement partiel déjà reçu se lit sur la facture : sans cela, le locataire croirait
+    // devoir une seconde fois ce qu'il a déjà payé.
+    extraSectionLabel: already > 0 ? 'Règlements déjà reçus' : null,
+    extraRows: already > 0
+      ? {
+        columns: [
+          { label: 'Libellé', width: 350 },
+          { label: 'Montant', width: 175, align: 'right', bold: true },
+        ],
+        rows: [['Déjà réglé', D.fcfa(already)]],
+      }
+      : null,
+    total: { label: already > 0 ? 'Reste dû' : 'Montant dû', amount: D.fcfa(remaining), raw: remaining },
+    wordsPrefix: 'Arrêtée la présente facture à la somme de',
+    note: "Facture générée automatiquement d'après le relevé du compteur. Vérifiez les index sur votre compteur ; en cas d'écart, signalez-le avant de régler.",
+    signatureTitle: 'Le bailleur / mandataire',
+    // Rien n'est encaissé à l'émission : le tampon « payé » mentirait.
+    showPaidBadge: false,
+    issuer: null,
+  });
+}
+
 function streamOwnerPayoutReceiptPdf(res, { tenant, owner, payout, issuer, verificationCode }) {
   const issuedOn = formatDateFr(isoDay(payout.created_at));
   const issuedAt = `${issuedOn} à ${formatTimeHm(payout.created_at)}`;
@@ -2410,6 +2481,7 @@ module.exports = {
   streamSubscriptionInvoicePdf,
   buildSubscriptionReceiptBuffer,
   streamChargeReceiptPdf,
+  streamChargeInvoicePdf,
   streamOwnerPayoutReceiptPdf,
   streamLeaseContractPdf,
   streamOwnerStatementPdf,

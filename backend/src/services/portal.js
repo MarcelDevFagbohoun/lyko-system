@@ -218,6 +218,33 @@ async function getChargeReceiptData(tenantId, renterId, paymentId) {
   return { tenant, renter, row };
 }
 
+/**
+ * Données de la FACTURE d'une charge du locataire (refonte du 2026-12-08) : ce qu'il doit avant
+ * tout règlement, pour qu'il puisse vérifier les index sur son propre compteur.
+ *
+ * Le filtre sur `uc.lease_id = lease.id` est le garde-fou : un locataire ne peut demander que les
+ * factures de SON bail, même en changeant l'identifiant dans l'adresse.
+ */
+async function getChargeInvoiceData(tenantId, renterId, chargeId) {
+  const lease = await loadActivePortalLease(tenantId, renterId);
+  const [[row]] = await pool.query(
+    `SELECT uc.*, COALESCE((SELECT SUM(up.amount) FROM utility_payments up WHERE up.charge_id = uc.id), 0) AS paid_total
+       FROM utility_charges uc
+      WHERE uc.id = :chargeId AND uc.lease_id = :leaseId AND uc.tenant_id = :tenantId
+        AND uc.deleted_at IS NULL LIMIT 1`,
+    { chargeId, leaseId: lease.id, tenantId },
+  );
+  if (!row) throw new ApiError(404, 'Facture introuvable');
+  const [[meter]] = await pool.query(
+    `SELECT m.meter_number, m.decompte_label FROM utility_meter_readings r
+       JOIN utility_meters m ON m.id = r.meter_id WHERE r.charge_id = :chargeId LIMIT 1`,
+    { chargeId },
+  );
+  const renter = await loadRenterRow(renterId);
+  const tenant = await loadTenantRow(tenantId);
+  return { tenant, renter, row, meter: meter ?? null, paid: Number(row.paid_total || 0) };
+}
+
 /** Données du contrat signé (bail actif). `loadContractRow` vient de `services/leaseContract`. */
 async function getContractData(tenantId, renterId, loadContractRow) {
   const lease = await loadActivePortalLease(tenantId, renterId);
@@ -342,6 +369,7 @@ module.exports = {
   getDashboardData,
   getRentReceiptData,
   getChargeReceiptData,
+  getChargeInvoiceData,
   getContractData,
   getMoveInData,
   getMoveOutData,
