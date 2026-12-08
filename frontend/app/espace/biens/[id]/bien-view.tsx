@@ -52,6 +52,7 @@ import { UtilityConfigCard } from "./sections/utility-config-card";
 import { PropertyChargesCard } from "./sections/property-charges-card";
 import { MetersCard } from "./sections/meters-card";
 import { MeterCycleCard } from "./sections/meter-cycle-card";
+import { RegisteredMetersCard } from "./sections/registered-meters-card";
 
 export function BienView() {
   return (
@@ -207,6 +208,16 @@ function BienContent() {
             régie, puis les relevés qui créent ce que doivent les locataires. */}
         {canSeeCharges && (
           <MeterCycleCard
+            propertyId={propertyId}
+            accessToken={accessToken}
+            canManage={user?.role === "dg" || !!user?.permissions.includes("charges_enregistrer")}
+          />
+        )}
+
+        {/* Charges locatives, étape 4/5 : les compteurs que les locataires paient eux-mêmes —
+            l'entreprise ne facture rien, elle vérifie. */}
+        {canSeeCharges && (
+          <RegisteredMetersCard
             propertyId={propertyId}
             accessToken={accessToken}
             canManage={user?.role === "dg" || !!user?.permissions.includes("charges_enregistrer")}

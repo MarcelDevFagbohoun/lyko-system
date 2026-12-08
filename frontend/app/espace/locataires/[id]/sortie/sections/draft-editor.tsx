@@ -40,6 +40,7 @@ import {
   CardDescription,
   CardContent,
 } from "@/components/ui/card";
+import { LeaseMeterChecks } from "@/components/charges/lease-meter-checks";
 import { useToast } from "@/lib/toast/toast-context";
 import { BillingReportSection, ComparisonSection } from "./finalized-view";
 import { CollapsibleSection, MoveOutStepper, REFUND_PAYMENT_METHODS, ReviewHistoryList } from "./shared";
@@ -416,6 +417,11 @@ export function DraftEditor({
         >
           <ExitLinesEditor lines={extraLines} onChange={setExtraLines} />
         </CollapsibleSection>
+
+        {/* Charges locatives, étape 4/5 : ce que le locataire laisse sur les compteurs qu'il payait
+            lui-même. Placé juste avant les cautions, parce que c'est exactement là que la question
+            se pose — rendre, ou demander d'abord une quittance de la régie. */}
+        <LeaseMeterChecks leaseId={leaseId} accessToken={accessToken} />
 
         {heldAdditionalDeposits.length > 0 && (
           <CollapsibleSection

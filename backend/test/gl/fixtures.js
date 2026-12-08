@@ -121,6 +121,7 @@ async function teardown(tenantId) {
   await pool.query('DELETE FROM rent_payments WHERE tenant_id = :tenantId', p);
   // Charges locatives, étapes 1 à 3 : clôtures AVANT les relevés (leurs parts les pointent),
   // relevés/factures avant les compteurs, compteurs avant les charges.
+  await pool.query('DELETE FROM utility_meter_checks WHERE tenant_id = :tenantId', p);
   await pool.query('DELETE FROM utility_meter_settlements WHERE tenant_id = :tenantId', p);
   await pool.query('DELETE FROM utility_meter_readings WHERE tenant_id = :tenantId', p);
   await pool.query('DELETE FROM utility_meter_invoices WHERE tenant_id = :tenantId', p);

@@ -20,6 +20,14 @@
  *   POST   /api/meters/:meterId/settlement/:month             → clôturer
  *   DELETE /api/meters/:meterId/settlement/:month             → rouvrir
  *
+ * Et le suivi des compteurs ENREGISTRÉS (étape 4), que le locataire paie lui-même à la régie :
+ *   GET    /api/charges-checks/:month/properties/:propertyId  → les compteurs enregistrés d'un bien
+ *   GET    /api/charges-checks/troubled                       → ceux en souffrance, tous biens
+ *   GET    /api/meters/:meterId/checks                        → l'historique d'un compteur
+ *   GET    /api/leases/:leaseId/meter-checks                  → l'historique d'un bail (sortie du locataire)
+ *   POST   /api/meters/:meterId/checks                        → vérifier le mois (ou corriger)
+ *   DELETE /api/meter-checks/:checkId                         → erreur de saisie seulement
+ *
  * Mêmes garde-fous que l'étape 1 : module activé, permission `charges` en lecture,
  * `charges_enregistrer` pour tout ce qui écrit, portefeuille de l'agent respecté.
  */
@@ -32,6 +40,7 @@ const { requireChargesEnabled } = require('../middleware/chargesModule');
 const { resolvePropertyScope } = require('../services/scope');
 const cycle = require('../services/utilityMeterCycle');
 const settlement = require('../services/utilityMeterSettlement');
+const checks = require('../services/utilityMeterChecks');
 const {
   recordInvoiceSchema,
   updateInvoiceSchema,
@@ -44,6 +53,7 @@ const {
   validateSettlementSchema,
   reopenSettlementSchema,
 } = require('../validators/utilityMeterSettlement');
+const { recordCheckSchema } = require('../validators/utilityMeterChecks');
 const logger = require('../utils/logger');
 
 const router = Router();
@@ -231,6 +241,65 @@ router.delete('/meters/:meterId/settlement/:month', async (req, res, next) => {
     const result = await settlement.reopenSettlement(req.user.tenantId, req.user.id, scopeAgentId, meterId, req.params.month, reason);
     logger.info('Clôture de charges rouverte', { tenantId: req.user.tenantId, meterId, month: req.params.month, ...result, by: req.user.id });
     res.json(result);
+  } catch (err) { next(err); }
+});
+
+// ── Compteurs enregistrés (étape 4) ──────────────────────────────────────
+// Déclaré AVANT `/charges-checks/:month/...` : sinon « troubled » serait lu comme un mois.
+
+router.get('/charges-checks/troubled', async (req, res, next) => {
+  try {
+    const scopeAgentId = await resolvePropertyScope(req.user);
+    res.json({ meters: await checks.getTroubledMeters(req.user.tenantId, scopeAgentId) });
+  } catch (err) { next(err); }
+});
+
+router.get('/charges-checks/:month/properties/:propertyId', async (req, res, next) => {
+  try {
+    const propertyId = intParam(req.params.propertyId, 'Identifiant du bien');
+    const scopeAgentId = await resolvePropertyScope(req.user);
+    res.json(await checks.getPropertyChecks(req.user.tenantId, scopeAgentId, propertyId, req.params.month));
+  } catch (err) { next(err); }
+});
+
+router.get('/meters/:meterId/checks', async (req, res, next) => {
+  try {
+    const meterId = intParam(req.params.meterId, 'Identifiant du compteur');
+    const scopeAgentId = await resolvePropertyScope(req.user);
+    const limit = req.query.limit ? intParam(req.query.limit, 'Limite') : undefined;
+    res.json({ checks: await checks.getMeterChecks(req.user.tenantId, scopeAgentId, meterId, { limit }) });
+  } catch (err) { next(err); }
+});
+
+router.get('/leases/:leaseId/meter-checks', async (req, res, next) => {
+  try {
+    const leaseId = intParam(req.params.leaseId, 'Identifiant du bail');
+    const scopeAgentId = await resolvePropertyScope(req.user);
+    res.json(await checks.getLeaseChecks(req.user.tenantId, scopeAgentId, leaseId));
+  } catch (err) { next(err); }
+});
+
+router.post('/meters/:meterId/checks', uploadInvoice.single('photo'), async (req, res, next) => {
+  try {
+    const meterId = intParam(req.params.meterId, 'Identifiant du compteur');
+    const data = parse(recordCheckSchema, req.body);
+    const scopeAgentId = await resolvePropertyScope(req.user);
+    const check = await checks.recordCheck(req.user.tenantId, req.user.id, scopeAgentId, meterId, data, req.file);
+    logger.info('Compteur enregistré vérifié', {
+      tenantId: req.user.tenantId, meterId, month: check.periodMonth,
+      status: check.status, amountDue: check.amountDue, by: req.user.id,
+    });
+    res.status(201).json({ check });
+  } catch (err) { next(err); }
+});
+
+router.delete('/meter-checks/:checkId', async (req, res, next) => {
+  try {
+    const checkId = intParam(req.params.checkId, 'Identifiant de la vérification');
+    const scopeAgentId = await resolvePropertyScope(req.user);
+    await checks.deleteCheck(req.user.tenantId, scopeAgentId, checkId);
+    logger.info('Vérification de compteur supprimée', { tenantId: req.user.tenantId, checkId, by: req.user.id });
+    res.status(204).end();
   } catch (err) { next(err); }
 });
 

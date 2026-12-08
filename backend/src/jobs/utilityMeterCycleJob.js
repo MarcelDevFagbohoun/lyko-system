@@ -6,6 +6,8 @@
  *   « Le 25 : saisir les factures de la régie »  → `tenants.utility_invoice_day` (défaut 25)
  *   « Le jour de relevé : relever les décompteurs » → `tenants.utility_reading_day`
  *                                                     (défaut 0 = le dernier jour du mois)
+ *   « … et vérifier les compteurs ENREGISTRÉS »     → même jour : l'agent passe une seule fois
+ *                                                     devant le bien (étape 4)
  *
  * Les deux jours sont RÉGLABLES par entreprise, comme le demande la spécification : ce job tourne
  * chaque matin et ne notifie que les entreprises dont c'est le jour, et seulement s'il reste
@@ -16,10 +18,12 @@
 const { pool } = require('../config/db');
 const { listActiveTenantIds } = require('../services/entitlements');
 const { notifyDg } = require('../services/gl/glNotificationService');
+const { countPendingChecks } = require('../services/utilityMeterChecks');
 const logger = require('../utils/logger');
 
 const INVOICE_TYPE = 'utility_invoice_day';
 const READING_TYPE = 'utility_reading_day';
+const CHECK_TYPE = 'utility_check_day';
 
 /** Le dernier jour du mois d'une date AAAA-MM-JJ. */
 function lastDayOfMonth(isoDay) {
@@ -90,7 +94,6 @@ async function runUtilityMeterCycleJob({ tenantIds = null, today = new Date().to
       if (!isInvoiceDay && !isReadingDay) continue;
 
       const pending = await countPending(tenantId, month);
-      if (pending.properties === 0) continue;
 
       if (isInvoiceDay && pending.invoicesMissing > 0 && !(await alreadySentToday(tenantId, INVOICE_TYPE, today))) {
         const n = pending.invoicesMissing;
@@ -102,6 +105,23 @@ async function runUtilityMeterCycleJob({ tenantIds = null, today = new Date().to
           entityId: tenantId,
         });
         notified += 1;
+      }
+
+      // Compteurs enregistrés (étape 4) : la vérification se fait le même jour que les relevés,
+      // puisque c'est la même tournée — mais elle a son propre rappel, pour que le message dise
+      // précisément ce qui reste.
+      if (isReadingDay) {
+        const checksMissing = await countPendingChecks(tenantId, month);
+        if (checksMissing > 0 && !(await alreadySentToday(tenantId, CHECK_TYPE, today))) {
+          await notifyDg(pool, {
+            tenantId,
+            type: CHECK_TYPE,
+            message: `Compteurs enregistrés à vérifier : ${checksMissing} pas encore contrôlé${checksMissing > 1 ? 's' : ''} ce mois-ci (à jour, impayé ou coupé) — voir Charges → À faire`,
+            entityTable: 'tenants',
+            entityId: tenantId,
+          });
+          notified += 1;
+        }
       }
 
       if (isReadingDay && pending.readingsMissing > 0 && !(await alreadySentToday(tenantId, READING_TYPE, today))) {

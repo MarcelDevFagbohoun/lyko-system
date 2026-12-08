@@ -44,6 +44,17 @@ const VARIANCE_SPLITS = [
   { key: 'parts_egales', label: 'En parts égales' },
 ];
 
+/**
+ * Charges locatives, étape 4 : les trois seuls états qu'un agent peut constater en passant devant un
+ * compteur enregistré. Volontairement trois et pas plus — un état qu'on ne peut pas vérifier à l'œil
+ * ne serait jamais saisi honnêtement.
+ */
+const CHECK_STATUSES = [
+  { key: 'a_jour', label: 'À jour' },
+  { key: 'impaye', label: 'Facture impayée' },
+  { key: 'coupe', label: 'Compteur coupé' },
+];
+
 const keys = (list) => list.map((item) => item.key);
 const labelOf = (list, key) => list.find((item) => item.key === key)?.label ?? key;
 
@@ -54,12 +65,15 @@ module.exports = {
   BILLING_OWNERS,
   VARIANCE_BEARERS,
   VARIANCE_SPLITS,
+  CHECK_STATUSES,
   UTILITY_TYPE_KEYS: keys(UTILITY_TYPES),
   METER_KIND_KEYS: keys(METER_KINDS),
   PAYMENT_MODE_KEYS: keys(PAYMENT_MODES),
   BILLING_OWNER_KEYS: keys(BILLING_OWNERS),
   VARIANCE_BEARER_KEYS: keys(VARIANCE_BEARERS),
   VARIANCE_SPLIT_KEYS: keys(VARIANCE_SPLITS),
+  CHECK_STATUS_KEYS: keys(CHECK_STATUSES),
+  checkStatusLabel: (key) => labelOf(CHECK_STATUSES, key),
   unitOf: (utilityType) => UTILITY_TYPES.find((t) => t.key === utilityType)?.unit ?? '',
   utilityLabel: (key) => labelOf(UTILITY_TYPES, key),
 };

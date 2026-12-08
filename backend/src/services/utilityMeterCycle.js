@@ -317,9 +317,17 @@ async function getMonthTodo(tenantId, scopeAgentId, monthInput) {
 
   const [rows] = await pool.query(
     `SELECT p.id AS property_id, p.code AS property_code, p.address AS property_address,
-            SUM(m.kind = 'compteur') AS managed_meters,
+            SUM(m.kind = 'compteur' AND m.billing_owner = 'entreprise') AS managed_meters,
             SUM(m.kind = 'decompteur') AS sub_meters,
-            SUM(m.kind = 'compteur' AND m.payment_mode = 'postpaye'
+            SUM(m.kind = 'compteur' AND m.billing_owner = 'locataire') AS registered_meters,
+            -- Compteurs enregistrés pas encore vérifiés ce mois-ci (étape 4) : même tournée que les
+            -- relevés, donc même écran « À faire ».
+            SUM(m.kind = 'compteur' AND m.billing_owner = 'locataire'
+                AND NOT EXISTS (SELECT 1 FROM utility_meter_checks c
+                                WHERE c.meter_id = m.id AND c.period_month = :month)) AS checks_missing,
+            -- Le filtre sur billing_owner est indispensable ici : un compteur ENREGISTRÉ est
+            -- postpayé lui aussi, mais sa facture va au locataire — l'entreprise n'a rien à saisir.
+            SUM(m.kind = 'compteur' AND m.billing_owner = 'entreprise' AND m.payment_mode = 'postpaye'
                 AND NOT EXISTS (SELECT 1 FROM utility_meter_invoices i
                                 WHERE i.meter_id = m.id AND i.period_month = :month AND i.doc_type = 'facture')) AS invoices_missing,
             SUM(m.kind = 'decompteur'
@@ -333,11 +341,10 @@ async function getMonthTodo(tenantId, scopeAgentId, monthInput) {
              WHERE r3.property_id = p.id AND r3.period_month = :month) AS recovered
      FROM utility_meters m
      JOIN properties p ON p.id = m.property_id
-     WHERE m.tenant_id = :tenantId AND m.status = 'actif'
-       AND (m.kind = 'decompteur' OR m.billing_owner = 'entreprise') ${scopeFilter}
+     WHERE m.tenant_id = :tenantId AND m.status = 'actif' ${scopeFilter}
      GROUP BY p.id, p.code, p.address
-     HAVING invoices_missing > 0 OR readings_missing > 0 OR invoices_to_pay > 0
-     ORDER BY (invoices_to_pay > 0) DESC, readings_missing DESC, p.code`,
+     HAVING invoices_missing > 0 OR readings_missing > 0 OR invoices_to_pay > 0 OR checks_missing > 0
+     ORDER BY (invoices_to_pay > 0) DESC, readings_missing DESC, checks_missing DESC, p.code`,
     params,
   );
 
@@ -349,6 +356,8 @@ async function getMonthTodo(tenantId, scopeAgentId, monthInput) {
       propertyAddress: r.property_address,
       managedMeters: Number(r.managed_meters),
       subMeters: Number(r.sub_meters),
+      registeredMeters: Number(r.registered_meters),
+      checksMissing: Number(r.checks_missing),
       invoicesMissing: Number(r.invoices_missing),
       readingsMissing: Number(r.readings_missing),
       invoicesToPay: Number(r.invoices_to_pay),

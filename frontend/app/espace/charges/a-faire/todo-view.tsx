@@ -9,6 +9,7 @@ import { ApiError } from "@/lib/api/client";
 import { getMonthTodo, currentMonth, monthLabel, shiftMonth, type MonthTodo } from "@/lib/api/meterCycle";
 import { formatFcfa } from "@/lib/utils";
 import { MeterMonthPanel } from "@/components/charges/meter-month-panel";
+import { RegisteredMetersPanel } from "@/components/charges/registered-meters-panel";
 import { RequireAuth } from "@/components/auth/require-auth";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -55,8 +56,9 @@ function TodoContent() {
       invoicesMissing: acc.invoicesMissing + p.invoicesMissing,
       invoicesToPay: acc.invoicesToPay + p.invoicesToPay,
       readingsMissing: acc.readingsMissing + p.readingsMissing,
+      checksMissing: acc.checksMissing + p.checksMissing,
     }),
-    { invoicesMissing: 0, invoicesToPay: 0, readingsMissing: 0 },
+    { invoicesMissing: 0, invoicesToPay: 0, readingsMissing: 0, checksMissing: 0 },
   );
 
   return (
@@ -71,7 +73,8 @@ function TodoContent() {
           <div>
             <h1 className="font-display text-headline-xl text-ink">À faire ce mois-ci</h1>
             <p className="text-body-md text-ink-soft">
-              Les compteurs gérés : la facture de la régie à saisir et à régler, les décompteurs à relever.
+              Les compteurs gérés : la facture de la régie à saisir et à régler, les décompteurs à
+              relever. Les compteurs enregistrés : leur vérification du mois.
             </p>
           </div>
           <div className="flex items-center gap-1">
@@ -93,8 +96,8 @@ function TodoContent() {
             <CardContent className="flex items-center gap-3 py-6">
               <CheckCircle2 size={22} className="shrink-0 text-success-fg" />
               <p className="text-body-md text-ink">
-                Rien à faire pour {monthLabel(month)} : toutes les factures sont saisies et réglées, tous les
-                décompteurs sont relevés.
+                Rien à faire pour {monthLabel(month)} : toutes les factures sont saisies et réglées, tous
+                les décompteurs sont relevés, tous les compteurs enregistrés sont vérifiés.
               </p>
             </CardContent>
           </Card>
@@ -116,6 +119,12 @@ function TodoContent() {
               {totals.readingsMissing > 0 && (
                 <Badge variant="info">
                   {totals.readingsMissing} décompteur{totals.readingsMissing > 1 ? "s" : ""} à relever
+                </Badge>
+              )}
+              {totals.checksMissing > 0 && (
+                <Badge variant="neutral">
+                  {totals.checksMissing} compteur{totals.checksMissing > 1 ? "s" : ""} enregistré
+                  {totals.checksMissing > 1 ? "s" : ""} à vérifier
                 </Badge>
               )}
             </div>
@@ -154,6 +163,11 @@ function TodoContent() {
                                   {p.readingsMissing} relevé{p.readingsMissing > 1 ? "s" : ""} à faire
                                 </Badge>
                               )}
+                              {p.checksMissing > 0 && (
+                                <Badge variant="neutral">
+                                  {p.checksMissing} à vérifier
+                                </Badge>
+                              )}
                             </div>
                             <p className="text-body-xs text-ink-muted">
                               Avancé {formatFcfa(p.advanced)} · facturé aux locataires {formatFcfa(p.recovered)}
@@ -170,14 +184,30 @@ function TodoContent() {
                         </div>
 
                         {open && (
-                          <div className="border-t border-border pt-3">
-                            <MeterMonthPanel
-                              propertyId={p.propertyId}
-                              month={month}
-                              accessToken={accessToken}
-                              canManage={canManage}
-                              onChanged={load}
-                            />
+                          <div className="flex flex-col gap-4 border-t border-border pt-3">
+                            {(p.managedMeters > 0 || p.subMeters > 0) && (
+                              <MeterMonthPanel
+                                propertyId={p.propertyId}
+                                month={month}
+                                accessToken={accessToken}
+                                canManage={canManage}
+                                onChanged={load}
+                              />
+                            )}
+                            {/* Étape 4 : la vérification des compteurs payés par les locataires se
+                                fait pendant la même tournée, donc au même endroit. */}
+                            {p.registeredMeters > 0 && (
+                              <div className="flex flex-col gap-2">
+                                <h3 className="font-label-sm text-ink-soft">Compteurs enregistrés</h3>
+                                <RegisteredMetersPanel
+                                  propertyId={p.propertyId}
+                                  month={month}
+                                  accessToken={accessToken}
+                                  canManage={canManage}
+                                  onChanged={load}
+                                />
+                              </div>
+                            )}
                           </div>
                         )}
                       </CardContent>

@@ -208,6 +208,9 @@ export type MonthTodo = {
     propertyAddress: string | null;
     managedMeters: number;
     subMeters: number;
+    /** Compteurs payés par les locataires (étape 4) et ceux qui restent à vérifier ce mois-ci. */
+    registeredMeters: number;
+    checksMissing: number;
     invoicesMissing: number;
     readingsMissing: number;
     invoicesToPay: number;
