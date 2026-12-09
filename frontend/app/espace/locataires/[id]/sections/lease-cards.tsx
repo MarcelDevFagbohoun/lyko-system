@@ -215,8 +215,10 @@ export function LeaseCard({
   accessToken,
   canManage,
   canPay,
+  canCollect,
   canReadDocs,
   isDg,
+  onChanged,
   readOnly = false,
 }: {
   lease: Lease;
@@ -227,6 +229,9 @@ export function LeaseCard({
   isDg: boolean;
   canManage: boolean;
   canPay: boolean;
+  // Encaisser : « loyers_encaisser » OU « charges_enregistrer » (voir `PaymentRegister`).
+  canCollect: boolean;
+  onChanged: () => void;
   // Paiements/quittances : locataires OU comptabilite (plus large que
   // `canManage`, qui ne couvre que locataires).
   canReadDocs: boolean;
@@ -237,7 +242,6 @@ export function LeaseCard({
   readOnly?: boolean;
 }) {
   const effectiveManage = canManage && !readOnly;
-  const effectivePay = canPay && !readOnly;
   return (
     <Card tone="blue" accent>
       <CardHeader>
@@ -415,8 +419,9 @@ export function LeaseCard({
           renterPhone={renterPhone}
           accessToken={accessToken}
           canManage={canReadDocs}
-          canRecord={effectivePay}
+          canCollect={canCollect && !readOnly}
           isDg={isDg}
+          onRecorded={onChanged}
         />
       </CardContent>
       {effectiveManage && (

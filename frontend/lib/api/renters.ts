@@ -1177,12 +1177,17 @@ export type CollectionInput = {
   paymentMethod: PaymentMethod;
   notes?: string | null;
   idempotencyKey?: string;
-  lines: { kind: CollectionKind; refId?: number | null; label?: string | null; amount: number }[];
+  lines: {
+    kind: CollectionKind; refId?: number | null; label?: string | null; amount: number;
+    /** Moyen de cette ligne — absent, celui de l'encaissement s'applique. */
+    paymentMethod?: PaymentMethod;
+  }[];
 };
 
 export type CollectionResult = {
   recorded: {
     kind: CollectionKind; refId: number | null; label?: string | null; detail?: string | null; amount: number;
+    paymentMethod?: PaymentMethod;
     /** Ligne de loyer : les mois couverts et les quittances générées (une par mois). */
     monthsCovered?: number | null;
     paymentIds?: number[];

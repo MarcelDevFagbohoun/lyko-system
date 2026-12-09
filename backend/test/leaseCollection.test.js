@@ -328,3 +328,35 @@ test('un bail à jour propose quand même le loyer, en avance', async () => {
   assert.equal(res.recorded[0].paymentIds.length, 3, 'une quittance par mois');
   assert.ok(res.recorded[0].coversMonth, 'le mois couvert sert au message WhatsApp de quittance');
 });
+
+test('chaque ligne peut porter son propre moyen de règlement', async () => {
+  // Le cas réel : le locataire vire son loyer depuis la banque et pose ses charges en espèces,
+  // le même jour. Un seul moyen pour tout l'encaissement aurait menti sur une partie des sommes.
+  const chargeId = await makeCharge(10000);
+  const res = await record([
+    { kind: 'charge', refId: chargeId, label: 'SBEE', amount: 10000, paymentMethod: 'especes' },
+    { kind: 'libre', refId: null, label: 'Frais de poubelle', amount: 2000, paymentMethod: 'mobile_money' },
+  ], { paymentMethod: 'virement' });
+
+  assert.equal(res.failure, null);
+  assert.deepEqual(res.recorded.map((l) => l.paymentMethod), ['especes', 'mobile_money']);
+
+  const [rows] = await pool.query(
+    `SELECT amount, payment_method FROM utility_payments WHERE tenant_id = :t ORDER BY amount DESC`,
+    { t: fx.tenantId },
+  );
+  assert.deepEqual(
+    rows.map((r) => [Number(r.amount), r.payment_method]),
+    [[10000, 'especes'], [2000, 'mobile_money']],
+    'le moyen de chaque ligne doit arriver jusqu’à la base',
+  );
+});
+
+test('sans précision, la ligne prend le moyen de l’encaissement', async () => {
+  // Un client ancien — ou une saisie où tout est réglé pareil — n'envoie rien par ligne.
+  const chargeId = await makeCharge(7000);
+  const res = await record([{ kind: 'charge', refId: chargeId, label: 'SBEE', amount: 7000 }], {
+    paymentMethod: 'cheque',
+  });
+  assert.equal(res.recorded[0].paymentMethod, 'cheque');
+});

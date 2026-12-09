@@ -2,7 +2,7 @@
 
 import { SectionTile } from "@/components/ui/section-tile";
 import * as React from "react";
-import { FileText, Send, Lock } from "lucide-react";
+import { FileText, Send, Lock, Receipt } from "lucide-react";
 import { useAuth } from "@/lib/auth/auth-context";
 import { openAuthenticatedPdf } from "@/lib/api/client";
 import {
@@ -22,6 +22,8 @@ import {
   useMonthGroups,
 } from "@/components/ui/month-group";
 import { sumBy } from "@/lib/group-by-month";
+import { Button } from "@/components/ui/button";
+import { CollectionForm } from "./collection-form";
 import {
   Table,
   TableHeader,
@@ -39,21 +41,26 @@ export function PaymentRegister({
   renterPhone,
   accessToken,
   canManage,
-  canRecord,
+  canCollect,
   isDg,
+  onRecorded,
 }: {
   lease: Lease;
   renterFirstName: string;
   renterPhone: string;
   accessToken: string | null;
-  // Télécharger une quittance : réservé à locataires OU comptabilite côté serveur — la fiche est
-  // consultable par tout employé, mais pas ces actions financières.
+  // Lire l'historique et tirer une quittance : locataires OU comptabilite côté serveur — la fiche
+  // est consultable par tout employé, mais pas ces actions financières.
   canManage: boolean;
-  // Signaler ce qu'il reste à encaisser : permission « loyers_encaisser ».
-  canRecord: boolean;
+  // Ouvrir la caisse : « loyers_encaisser » OU « charges_enregistrer ». Volontairement DISTINCT de
+  // `canManage`, qui ne commande que l'historique : un comptable qui ne tient que les charges doit
+  // pouvoir encaisser ici même s'il ne lit pas le registre.
+  canCollect: boolean;
   isDg: boolean;
+  onRecorded: () => void;
 }) {
   const { tenant } = useAuth();
+  const [collecting, setCollecting] = React.useState(false);
   const paymentGroups = useMonthGroups(lease.payments, leasePaymentMonth);
 
   // Mois de départ = prochain mois dû (le serveur enchaîne les mois suivants selon le montant).
@@ -64,9 +71,27 @@ export function PaymentRegister({
 
   return (
     <SectionTile tone="teal">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="font-label-sm uppercase tracking-wider text-ink-muted">Registre des paiements</span>
+        {canCollect && (
+          <Button variant="success" size="sm" onClick={() => setCollecting((v) => !v)}>
+            <Receipt size={14} />
+            {collecting ? "Fermer" : "Enregistrer un paiement"}
+          </Button>
+        )}
       </div>
+
+      {/* Un seul endroit où l'argent du locataire entre : loyer, charges, pénalités, impayés
+          d'entrée et frais divers, en une opération et un seul reçu. */}
+      {canCollect && collecting && (
+        <CollectionForm
+          leaseId={lease.id}
+          renterFirstName={renterFirstName}
+          renterPhone={renterPhone}
+          accessToken={accessToken}
+          onRecorded={onRecorded}
+        />
+      )}
 
       {partialRemaining > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-warning-border bg-warning-bg px-4 py-3">
@@ -75,10 +100,10 @@ export function PaymentRegister({
             {formatFcfa(alreadyPaid)} sur {formatFcfa(lease.monthlyRent)} — il reste{" "}
             <span className="font-label-md">{formatFcfa(partialRemaining)}</span>.
           </p>
-          {canRecord && (
-            <span className="text-body-xs text-warning-fg">
-              À compléter depuis la carte « Encaisser », en haut de cette fiche.
-            </span>
+          {canCollect && !collecting && (
+            <Button variant="success" size="sm" onClick={() => setCollecting(true)}>
+              <Receipt size={14} /> Compléter ({formatFcfa(partialRemaining)})
+            </Button>
           )}
         </div>
       )}

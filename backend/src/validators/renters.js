@@ -313,6 +313,10 @@ const collectionLineSchema = z.object({
   refId: z.number().int().positive().optional().nullable(),
   label: optionalText(120),
   amount: amountSchema.refine((v) => v > 0, 'Le montant doit être supérieur à 0'),
+  // Un locataire peut régler son loyer par virement et ses charges en espèces le même jour :
+  // chaque ligne porte donc son moyen. Absent, c'est celui de l'encaissement qui s'applique —
+  // un client ancien, ou une saisie où tout est réglé pareil.
+  paymentMethod: z.enum(PAYMENT_METHODS, { errorMap: () => ({ message: 'Mode de paiement invalide' }) }).optional(),
 });
 
 const recordCollectionSchema = z.object({
@@ -334,6 +338,7 @@ const collectionReceiptSchema = z.object({
     label: optionalText(150),
     detail: optionalText(150),
     amount: amountSchema,
+    paymentMethod: z.enum(PAYMENT_METHODS).optional(),
   })).min(1),
 });
 

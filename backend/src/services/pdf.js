@@ -720,13 +720,25 @@ function streamCollectionReceiptPdf(res, { tenant, renter, lease, collection, is
   // La désignation porte la période quand il y en a une : un reçu qui dit « SBEE » sans dire quel
   // mois ne permet pas au locataire de vérifier ce qu'il a réglé. On ne répète pas le détail quand
   // il redit déjà le libellé (pénalité dont le motif EST le libellé).
+  // Un locataire peut régler son loyer par virement et ses charges en espèces le même jour. Quand
+  // c'est le cas, le reçu doit le dire ligne par ligne — sinon il affirmerait un mode de paiement
+  // faux pour une partie des sommes. Quand tout est réglé pareil, l'en-tête suffit et la colonne
+  // n'encombre pas le document.
+  const methodOf = (line) => line.paymentMethod || collection.paymentMethod;
+  const methods = new Set(collection.recorded.map(methodOf));
+  const mixedMethods = methods.size > 1;
+
   const rows = collection.recorded.map((line) => {
     const label = String(line.label ?? '').trim();
     const detail = String(line.detail ?? '').trim();
     const designation = detail && detail !== label
       ? `${label || KIND_LABELS[line.kind] || 'Autre'} — ${detail}`
       : (label || detail || '-');
-    return [KIND_LABELS[line.kind] ?? 'Autre', designation, D.fcfa(line.amount)];
+    const method = methodOf(line);
+    const cells = [KIND_LABELS[line.kind] ?? 'Autre', designation];
+    if (mixedMethods) cells.push(PAYMENT_METHOD_LABELS[method] ?? method);
+    cells.push(D.fcfa(line.amount));
+    return cells;
   });
 
   renderReceiptDocument(res, {
@@ -736,7 +748,9 @@ function streamCollectionReceiptPdf(res, { tenant, renter, lease, collection, is
     subtitle: 'Encaissement groupé',
     meta: [
       ['Date', paidOn],
-      ['Mode de paiement', PAYMENT_METHOD_LABELS[collection.paymentMethod] ?? collection.paymentMethod],
+      ['Mode de paiement', mixedMethods
+        ? 'Plusieurs — voir le détail'
+        : (PAYMENT_METHOD_LABELS[[...methods][0]] ?? [...methods][0] ?? '-')],
     ],
     intro: { prefix: 'Reçu de ', bold: `${renter.first_name} ${renter.last_name}` },
     parties: [
@@ -746,11 +760,18 @@ function streamCollectionReceiptPdf(res, { tenant, renter, lease, collection, is
     ],
     detailLabel: 'Détail de l\'encaissement',
     lines: {
-      columns: [
-        { label: 'Nature', width: 150 },
-        { label: 'Désignation', width: 260 },
-        { label: 'Montant', width: 115, align: 'right', bold: true },
-      ],
+      columns: mixedMethods
+        ? [
+          { label: 'Nature', width: 120 },
+          { label: 'Désignation', width: 190 },
+          { label: 'Moyen', width: 100 },
+          { label: 'Montant', width: 115, align: 'right', bold: true },
+        ]
+        : [
+          { label: 'Nature', width: 150 },
+          { label: 'Désignation', width: 260 },
+          { label: 'Montant', width: 115, align: 'right', bold: true },
+        ],
       rows,
     },
     total: { label: 'Total reçu', amount: D.fcfa(total), raw: total },

@@ -288,13 +288,17 @@ function lineKey(base, suffix) {
  */
 async function record(tenantId, userId, leaseId, scopeAgentId, data, allowedKinds = LINE_KINDS) {
   assertLines(data.lines, allowedKinds);
-  const common = { paidAt: data.paidAt, paymentMethod: data.paymentMethod, notes: data.notes ?? null };
+  const base = { paidAt: data.paidAt, notes: data.notes ?? null };
 
   const recorded = [];
   let failure = null;
 
   for (const line of data.lines) {
     const amount = money(line.amount);
+    // Chaque ligne porte son moyen de règlement : un locataire vire son loyer et pose ses charges
+    // en espèces le même jour. Sans précision, c'est celui de l'encaissement.
+    const paymentMethod = line.paymentMethod || data.paymentMethod;
+    const common = { ...base, paymentMethod };
     try {
       if (line.kind === 'loyer') {
         const r = await leasePayments.createPayment(tenantId, userId, leaseId, scopeAgentId, {
@@ -307,6 +311,7 @@ async function record(tenantId, userId, leaseId, scopeAgentId, data, allowedKind
         recorded.push({
           ...line,
           amount,
+          paymentMethod,
           monthsCovered: r.monthsCovered ?? null,
           paymentIds: created.map((p) => p.paymentId),
           coversMonth: created[0]?.coversMonth ?? null,
@@ -315,17 +320,17 @@ async function record(tenantId, userId, leaseId, scopeAgentId, data, allowedKind
         await utilityCharges.recordManualPayment(tenantId, userId, line.refId, scopeAgentId, {
           ...common, amount, idempotencyKey: lineKey(data.idempotencyKey, `charge-${line.refId}`),
         });
-        recorded.push({ ...line, amount });
+        recorded.push({ ...line, amount, paymentMethod });
       } else if (line.kind === 'penalite') {
         await leasePayments.payLateFee(tenantId, userId, leaseId, line.refId, scopeAgentId, {
           ...common, amount, idempotencyKey: lineKey(data.idempotencyKey, `penalite-${line.refId}`),
         });
-        recorded.push({ ...line, amount });
+        recorded.push({ ...line, amount, paymentMethod });
       } else if (line.kind === 'dette') {
         await leasePayments.payOpeningDebtItem(tenantId, userId, leaseId, line.refId, scopeAgentId, {
           ...common, amount, idempotencyKey: lineKey(data.idempotencyKey, `dette-${line.refId}`),
         });
-        recorded.push({ ...line, amount });
+        recorded.push({ ...line, amount, paymentMethod });
       } else {
         // Une ligne libre devient une charge locative « autre », puis est réglée dans la foulée.
         // L'utilisateur a précisé (2026-12-09) que cet argent appartient au PROPRIÉTAIRE : la
@@ -338,7 +343,7 @@ async function record(tenantId, userId, leaseId, scopeAgentId, data, allowedKind
         await utilityCharges.recordManualPayment(tenantId, userId, free.chargeId, scopeAgentId, {
           ...common, amount, idempotencyKey: lineKey(data.idempotencyKey, `libre-${recorded.length}-reg`),
         });
-        recorded.push({ ...line, amount, chargeId: free.chargeId });
+        recorded.push({ ...line, amount, paymentMethod, chargeId: free.chargeId });
       }
     } catch (err) {
       failure = {

@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { FileText, Plus, Send, Trash2, Wallet } from "lucide-react";
+import { FileText, Plus, Send, Trash2 } from "lucide-react";
 import { ApiError, openAuthenticatedPdfViaPost } from "@/lib/api/client";
 import {
   collectionReceiptPath,
@@ -20,12 +20,12 @@ import { buildWhatsAppHref } from "@/lib/validation/auth";
 import { useAuth } from "@/lib/auth/auth-context";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Field, Input } from "@/components/ui/input";
 import { useToast } from "@/lib/toast/toast-context";
 
 /**
- * L'encaissement groupé (demande utilisateur du 2026-12-09) :
+ * L'encaissement groupé (demande utilisateur du 2026-12-09, fondu dans « Enregistrer un paiement »
+ * le même jour — un seul vocabulaire, celui que l'équipe connaît) :
  *
  *   « Je veux qu'on puisse ajouter directement, lors d'un paiement du loyer, d'autres paiements
  *     comme frais de poubelle, pénalité, les charges aussi. Si il y a déjà une charge enregistrée,
@@ -72,6 +72,8 @@ type Row = {
   allowsExcess: boolean;
   checked: boolean;
   amount: string;
+  /** Chaque ligne porte son moyen : un loyer viré, des charges en espèces, le même jour. */
+  method: PaymentMethod;
 };
 
 const keyOf = (line: DueLine) => `${line.kind}:${line.refId ?? "loyer"}`;
@@ -93,7 +95,7 @@ function monthsHint(row: { amount: string }, monthlyRent: number | null): string
   return `environ ${whole} mois de loyer${rest > 0 ? `, plus ${formatFcfa(rest)}` : ""} — une quittance par mois`;
 }
 
-export function CollectionCard({
+export function CollectionForm({
   leaseId,
   renterFirstName,
   renterPhone,
@@ -131,6 +133,7 @@ export function CollectionCard({
           detail: l.detail,
           remaining: l.remaining,
           allowsExcess: l.allowsExcess,
+          method: "especes" as PaymentMethod,
           // Le loyer en retard et les charges sont le cas courant d'un passage à la caisse ; les
           // pénalités, la dette d'entrée et une avance de loyer se négocient — on ne les coche pas
           // à la place du gestionnaire.
@@ -149,7 +152,7 @@ export function CollectionCard({
     setRows((rs) => [...rs, {
       key: `libre:${Date.now()}`,
       kind: "libre", refId: null, label: "", detail: null, remaining: null,
-      allowsExcess: false, checked: true, amount: "",
+      allowsExcess: false, checked: true, amount: "", method,
     }]);
 
   // « loyers_encaisser » et « charges_enregistrer » sont deux droits séparés : le serveur ne renvoie
@@ -177,6 +180,7 @@ export function CollectionCard({
           refId: r.refId,
           label: r.kind === "libre" ? r.label.trim() : r.label,
           amount: Number(r.amount),
+          paymentMethod: r.method,
         })),
       };
       const res = await recordCollection(accessToken, leaseId, payload);
@@ -220,6 +224,7 @@ export function CollectionCard({
         paidAt, paymentMethod: method, total: result.total,
         recorded: result.recorded.map((l) => ({
           kind: l.kind, label: l.label ?? null, detail: l.detail ?? null, amount: l.amount,
+          paymentMethod: l.paymentMethod,
         })),
       });
     } catch (err) {
@@ -228,19 +233,12 @@ export function CollectionCard({
   }
 
   return (
-    <Card tone="teal" accent>
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2">
-          <Wallet size={18} /> Encaisser
-        </CardTitle>
-        <CardDescription>
-          Tout ce que doit le locataire, en une seule opération. Décochez ce qu&apos;il ne paie pas aujourd&apos;hui,
-          corrigez un montant s&apos;il ne règle qu&apos;une partie
-          {canAddFree ? ", ajoutez une ligne pour la poubelle ou un frais divers." : "."}
-        </CardDescription>
-      </CardHeader>
-
-      <CardContent className="flex flex-col gap-4">
+    <div className="flex flex-col gap-4 rounded-lg border border-border bg-surface-muted p-3 sm:p-4">
+      <p className="text-body-sm text-ink-soft">
+        Tout ce que doit le locataire. Décochez ce qu&apos;il ne paie pas aujourd&apos;hui, corrigez un
+        montant s&apos;il ne règle qu&apos;une partie
+        {canAddFree ? ", ajoutez une ligne pour la poubelle ou un frais divers." : "."}
+      </p>
         {error && <p role="alert" className="text-body-sm text-danger-fg">{error}</p>}
         {due === null && !error && <p className="text-body-sm text-ink-muted">Chargement…</p>}
 
@@ -351,14 +349,29 @@ export function CollectionCard({
                     </div>
 
                     <div className="flex items-center gap-2">
-                      <Input
-                        inputMode="numeric"
-                        value={row.amount}
-                        onChange={(e) => setRow(row.key, { amount: e.target.value.replace(/[^\d]/g, "") })}
-                        aria-label={`Montant encaissé — ${row.label || "ligne libre"}`}
-                        className="w-28 text-right"
-                        disabled={!row.checked}
-                      />
+                      <div className="flex flex-col items-end gap-1.5">
+                        <Input
+                          inputMode="numeric"
+                          value={row.amount}
+                          onChange={(e) => setRow(row.key, { amount: e.target.value.replace(/[^\d]/g, "") })}
+                          aria-label={`Montant encaissé — ${row.label || "ligne libre"}`}
+                          className="w-32 text-right"
+                          disabled={!row.checked}
+                        />
+                        {/* Le moyen appartient à la ligne : le locataire peut virer son loyer et
+                            poser ses charges en espèces le même jour. */}
+                        <select
+                          value={row.method}
+                          onChange={(e) => setRow(row.key, { method: e.target.value as PaymentMethod })}
+                          aria-label={`Moyen de paiement — ${row.label || "ligne libre"}`}
+                          disabled={!row.checked}
+                          className="h-[32px] w-32 rounded border border-border-strong bg-surface px-2 text-body-sm text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-60"
+                        >
+                          {METHODS.map((m) => (
+                            <option key={m.key} value={m.key}>{m.label}</option>
+                          ))}
+                        </select>
+                      </div>
                       {row.kind === "libre" && (
                         <button
                           type="button"
@@ -386,13 +399,16 @@ export function CollectionCard({
                 <Input id="col-date" type="date" value={paidAt} onChange={(e) => setPaidAt(e.target.value)} />
               </Field>
               <div className="flex flex-col gap-1.5">
-                <span className="font-label-sm text-ink">Moyen de paiement</span>
+                <span className="font-label-sm text-ink">
+                  Moyen de paiement{" "}
+                  <span className="font-normal text-ink-muted">— applique à toutes les lignes</span>
+                </span>
                 <div className="flex flex-wrap gap-2">
                   {METHODS.map((m) => (
                     <button
                       key={m.key}
                       type="button"
-                      onClick={() => setMethod(m.key)}
+                      onClick={() => { setMethod(m.key); setRows((rs) => rs.map((r) => ({ ...r, method: m.key }))); }}
                       className={
                         method === m.key
                           ? "rounded-full border border-primary bg-primary px-3 py-1.5 text-body-sm font-medium text-white"
@@ -425,7 +441,6 @@ export function CollectionCard({
             </div>
           </>
         )}
-      </CardContent>
-    </Card>
+    </div>
   );
 }

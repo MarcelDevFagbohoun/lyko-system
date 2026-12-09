@@ -44,7 +44,6 @@ import { useCan } from "@/lib/auth/use-can";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import { LeaseCard, NewLeaseCard } from "./sections/lease-cards";
 import { EditRenterForm, PortalLinkCard } from "./sections/renter-cards";
-import { CollectionCard } from "./sections/collection-card";
 
 export function LocataireView() {
   return (
@@ -270,18 +269,8 @@ function LocataireContent() {
           />
         )}
 
-        {canCollect && activeLease && (
-          <CollectionCard
-            leaseId={activeLease.id}
-            renterFirstName={renter.firstName}
-            renterPhone={renter.phone}
-            accessToken={accessToken}
-            onRecorded={load}
-          />
-        )}
-
         {activeLease ? (
-          <LeaseCard lease={activeLease} renterId={renter.id} renterFirstName={renter.firstName} renterPhone={renter.phone} accessToken={accessToken} canManage={canManage} canPay={canPay} canReadDocs={canReadDocs} isDg={isDg} />
+          <LeaseCard lease={activeLease} renterId={renter.id} renterFirstName={renter.firstName} renterPhone={renter.phone} accessToken={accessToken} canManage={canManage} canPay={canPay} canCollect={canCollect} canReadDocs={canReadDocs} isDg={isDg} onChanged={load} />
         ) : canManage ? (
           <NewLeaseCard renterId={renter.id} accessToken={accessToken} onCreated={load} />
         ) : (
@@ -376,7 +365,9 @@ function LocataireContent() {
                           accessToken={accessToken}
                           canManage={canManage}
                           canPay={canPay}
+                          canCollect={canCollect}
                           canReadDocs={canReadDocs}
+                          onChanged={load}
                           isDg={isDg}
                           readOnly
                         />
