@@ -23,7 +23,7 @@ import { SharedMeterForm } from "./shared-meter-form";
 const COLS = 5;
 
 /**
- * Charges locatives — section « Charges » de la fiche du bien, en tableau (demande utilisateur du
+ * Section « Compteurs et décomptes » de la fiche du bien, en tableau (demande utilisateur du
  * 2026-12-08 : « un tableau comme celui des recettes et de la trésorerie, qui s'ouvre au clic »).
  *
  * Même motif que les mois dans Recettes : une ligne d'en-tête par groupe, chevron, fond teinté, et
@@ -78,11 +78,15 @@ export function MetersCard({
   return (
     <Card>
       <CardHeader>
+        {/* « Compteurs et décomptes », et non « Charges » : cette carte ne contient aucune charge,
+            elle déclare les appareils. La fiche du bien porte déjà « Charges SONEB / SBEE », qui
+            liste les factures — deux cartes nommées « Charges » pour deux choses différentes
+            obligeaient à ouvrir les deux pour savoir laquelle on cherchait. */}
         <CardTitle className="flex items-center gap-2">
-          <Gauge size={18} /> Charges
+          <Gauge size={18} /> Compteurs et décomptes
         </CardTitle>
         <CardDescription>
-          Compteurs et décompteurs de ce bien. {managedCount > 0
+          Les appareils de ce bien, pas les factures. {managedCount > 0
             ? `${managedCount} compteur${managedCount > 1 ? "s" : ""} géré${managedCount > 1 ? "s" : ""} : l'entreprise en paie la facture puis récupère l'argent chez les locataires.`
             : "Un compteur appartient à l'unité, ou au bien s'il est partagé — jamais au locataire."}
         </CardDescription>

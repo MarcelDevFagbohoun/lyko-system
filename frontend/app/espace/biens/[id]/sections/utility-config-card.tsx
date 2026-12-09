@@ -100,16 +100,16 @@ export function UtilityConfigCard({
         </div>
         <CardDescription>
           Sous-comptage SONEB / SBEE : un décompteur par unité, un compteur principal pour l&apos;immeuble.
-          {/* Charges locatives, étapes 1 et 2 : le parc détaillé vit dans la section « Charges » et le
-              cycle mensuel dans « Le mois des compteurs gérés », tous deux ci-dessous. Ce réglage et les
+          {/* Le parc détaillé vit dans la section « Compteurs et décomptes » ci-dessous, et le relevé
+              mensuel dans Charges locatives → Relevé du mois. Ce réglage et les
               « Relevés par immeuble » restent en service pour l'autre cas de figure, celui où c'est le
               PROPRIÉTAIRE qui règle la facture de la régie et où l'entreprise ne fait qu'encaisser puis
               lui reverser (voir services/utilityRemittance.js) — ce n'est pas du code mort, c'est un
               modèle de gestion différent. D'où ce renvoi, pour éviter de saisir deux fois. */}
           <span className="mt-1 block text-ink-muted">
             Sert aux « Relevés par immeuble », pour les biens dont le propriétaire règle lui-même la
-            facture de la régie. Quand c&apos;est l&apos;entreprise qui l&apos;avance, tout se passe dans les sections
-            « Charges » et « Le mois des compteurs gérés » plus bas.
+            facture de la régie. Quand c&apos;est l&apos;entreprise qui l&apos;avance, tout se passe dans la section
+            « Compteurs et décomptes » plus bas, puis dans Charges locatives → Relevé du mois.
           </span>
         </CardDescription>
       </CardHeader>
