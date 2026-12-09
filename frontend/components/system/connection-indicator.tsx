@@ -28,6 +28,7 @@ const KIND_LABEL: Record<QueueItem["kind"], string> = {
   utility_payment: "Règlement facture",
   relance: "Relance",
   complaint_event: "Suivi de plainte",
+  collection: "Encaissement",
 };
 
 export function ConnectionIndicator({ className }: { className?: string }) {

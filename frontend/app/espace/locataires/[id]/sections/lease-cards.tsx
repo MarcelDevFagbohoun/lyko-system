@@ -217,7 +217,6 @@ export function LeaseCard({
   canPay,
   canReadDocs,
   isDg,
-  onChanged,
   readOnly = false,
 }: {
   lease: Lease;
@@ -231,7 +230,6 @@ export function LeaseCard({
   // Paiements/quittances : locataires OU comptabilite (plus large que
   // `canManage`, qui ne couvre que locataires).
   canReadDocs: boolean;
-  onChanged: () => void;
   // Locataire archivé (demande utilisateur, 2026-11-06, migration 140) : tout le détail de ce bail
   // (paiements, plaintes, charges, impayés, relances, pénalités, état des lieux) reste affiché — rien
   // n'est masqué — mais plus AUCUNE action d'écriture n'est proposée ici. Le serveur refuse de toute
@@ -403,11 +401,11 @@ export function LeaseCard({
 
         <ChargesSection leaseId={lease.id} renterId={renterId} accessToken={accessToken} readOnly={readOnly} />
 
-        {canPay && <LateFeesSection leaseId={lease.id} accessToken={accessToken} canManage={effectivePay} />}
+        {canPay && <LateFeesSection leaseId={lease.id} accessToken={accessToken} />}
 
         <RelancesSection leaseId={lease.id} accessToken={accessToken} readOnly={readOnly} />
 
-        {canPay && <OpeningDebtSection lease={lease} accessToken={accessToken} onSettled={onChanged} readOnly={readOnly} />}
+        {canPay && <OpeningDebtSection lease={lease} accessToken={accessToken} />}
 
         {canManage && <BalanceSnapshotsSection leaseId={lease.id} accessToken={accessToken} />}
 
@@ -419,7 +417,6 @@ export function LeaseCard({
           canManage={canReadDocs}
           canRecord={effectivePay}
           isDg={isDg}
-          onRecorded={onChanged}
         />
       </CardContent>
       {effectiveManage && (

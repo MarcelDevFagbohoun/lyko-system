@@ -28,7 +28,10 @@ const DB_VERSION = 1;
 export const GET_CACHE_STORE = "getCache";
 export const MUTATION_QUEUE_STORE = "mutationQueue";
 
-export type QueueItemKind = "rent_payment" | "complaint" | "utility_payment" | "relance" | "complaint_event";
+// `collection` : l'encaissement groupé de la fiche locataire (loyer + charges + pénalités + frais),
+// qui remplace depuis le 2026-12-09 les règlements séparés `rent_payment` et `utility_payment` —
+// ces deux-là restent pour rejouer une file constituée avant la bascule.
+export type QueueItemKind = "rent_payment" | "complaint" | "utility_payment" | "relance" | "complaint_event" | "collection";
 export type QueueItemStatus = "pending" | "syncing" | "failed";
 
 export type QueueItem = {

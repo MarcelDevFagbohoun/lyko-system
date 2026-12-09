@@ -32,10 +32,36 @@ const { computeRentOwed } = require('./rentTracking');
 const { chargeLabelOf } = require('../constants/charges');
 const { isoDate } = require('../utils/dates');
 const { OPENING_DEBT_TYPE_LABELS } = require('../constants/openingDebt');
+const { getPermissions } = require('./permissions');
 const logger = require('../utils/logger');
 
 /** Les natures de ligne qu'un encaissement peut porter. */
 const LINE_KINDS = ['loyer', 'charge', 'penalite', 'dette', 'libre'];
+
+/**
+ * La permission qu'exige CHAQUE nature de ligne.
+ *
+ * `loyers_encaisser` et `charges_enregistrer` sont deux droits distincts, et le catalogue les sépare
+ * exprès : un comptable peut régler les charges d'un bien sans avoir à toucher aux loyers. Réunir
+ * les encaissements dans un seul écran ne doit pas réunir les droits par la bande — l'écran ne
+ * montre à chacun que les lignes qu'il peut encaisser, et le serveur le revérifie.
+ *
+ * Une ligne libre devient une charge locative : elle relève du droit sur les charges.
+ */
+const KIND_PERMISSION = {
+  loyer: 'loyers_encaisser',
+  penalite: 'loyers_encaisser',
+  dette: 'loyers_encaisser',
+  charge: 'charges_enregistrer',
+  libre: 'charges_enregistrer',
+};
+
+/** Les natures que cet utilisateur a le droit d'encaisser. Le DG les a toutes. */
+async function allowedKindsFor(user) {
+  if (user.role === 'dg') return [...LINE_KINDS];
+  const perms = await getPermissions(user.id, user.role);
+  return LINE_KINDS.filter((kind) => perms.includes(KIND_PERMISSION[kind]));
+}
 
 const money = (v) => Math.round(Number(v) || 0);
 
@@ -77,8 +103,11 @@ function frPeriod(start, end) {
 /**
  * Tout ce que doit le locataire d'un bail, ligne par ligne, avec le reste dû de chacune.
  * C'est ce que l'écran affiche avant toute saisie.
+ *
+ * `allowedKinds` (défaut : tout) ne garde que les natures que l'appelant a le droit d'encaisser :
+ * un comptable sans `loyers_encaisser` voit les charges du bail, pas son loyer en retard.
  */
-async function getDue(tenantId, leaseId, scopeAgentId) {
+async function getDue(tenantId, leaseId, scopeAgentId, allowedKinds = LINE_KINDS) {
   const conn = await pool.getConnection();
   try {
     // Le chargement passe par `listOpeningDebtItems`, qui applique déjà le portefeuille de l'agent
@@ -125,24 +154,34 @@ async function getDue(tenantId, leaseId, scopeAgentId) {
       appliedAt: r.applied_at instanceof Date ? r.applied_at.toISOString().slice(0, 10) : r.applied_at,
     }));
 
-    return {
-      leaseId,
-      leaseStatus: lease.status,
-      monthlyRent: lease.monthly_rent == null ? null : money(lease.monthly_rent),
-      lines: [
-        // Un seul mois dû : on le nomme, comme le guichetier le dirait. Plusieurs : nommer le
-        // premier laisserait croire que le montant ne couvre que lui — on annonce le nombre.
-        ...(rentOwed > 0 ? [{
-          kind: 'loyer',
-          refId: null,
-          label: rent.unpaidMonths === 1 && frMonth(rent.arrears?.nextDueMonth)
-            ? `Loyer ${frMonth(rent.arrears.nextDueMonth)}`
-            : 'Loyer en retard',
-          detail: rent.unpaidMonths > 1
-            ? `${rent.unpaidMonths} mois impayés${frMonth(rent.arrears?.nextDueMonth) ? ` depuis ${frMonth(rent.arrears.nextDueMonth)}` : ''}`
-            : null,
-          remaining: rentOwed,
-        }] : []),
+    const monthlyRent = lease.monthly_rent == null ? null : money(lease.monthly_rent);
+    // Le loyer est la SEULE ligne qui peut dépasser ce qui est dû : un locataire règle souvent
+    // plusieurs mois d'un coup, et `createPayment` répartit l'excédent sur les mois suivants en
+    // générant une quittance par mois. Il est donc proposé même quand le bail est à jour — c'est
+    // l'avance. Les autres pièces, elles, ont un montant fixe : les dépasser serait une faute de
+    // saisie, jamais une intention.
+    const rentLine = lease.status === 'active' && monthlyRent != null ? [{
+      kind: 'loyer',
+      refId: null,
+      // Un seul mois dû : on le nomme, comme le guichetier le dirait. Plusieurs : nommer le
+      // premier laisserait croire que le montant ne couvre que lui — on annonce le nombre.
+      label: rentOwed === 0
+        ? 'Loyer en avance'
+        : (rent.unpaidMonths === 1 && frMonth(rent.arrears?.nextDueMonth)
+          ? `Loyer ${frMonth(rent.arrears.nextDueMonth)}`
+          : 'Loyer en retard'),
+      detail: rentOwed === 0
+        ? 'Aucun loyer en retard — ce montant couvrira les mois à venir.'
+        : (rent.unpaidMonths > 1
+          ? `${rent.unpaidMonths} mois impayés${frMonth(rent.arrears?.nextDueMonth) ? ` depuis ${frMonth(rent.arrears.nextDueMonth)}` : ''}`
+          : null),
+      remaining: rentOwed,
+      suggested: rentOwed > 0 ? rentOwed : monthlyRent,
+      allowsExcess: true,
+    }] : [];
+
+    const lines = [
+        ...rentLine,
         // `listCharges` renvoie les lignes brutes de la base : colonnes SQL, pas de camelCase.
         ...charges
           .filter((c) => money(Number(c.amount) - Number(c.paid_total ?? 0)) > 0)
@@ -152,6 +191,8 @@ async function getDue(tenantId, leaseId, scopeAgentId) {
             label: chargeLabelOf(c.utility_type, c.label),
             detail: frPeriod(c.period_start, c.period_end),
             remaining: money(Number(c.amount) - Number(c.paid_total ?? 0)),
+            suggested: money(Number(c.amount) - Number(c.paid_total ?? 0)),
+            allowsExcess: false,
           })),
         ...lateFees
           .filter((f) => money(f.amount - f.paid) > 0)
@@ -161,6 +202,8 @@ async function getDue(tenantId, leaseId, scopeAgentId) {
             label: 'Pénalité de retard',
             detail: f.reason || (f.appliedAt ? `appliquée le ${frDay(f.appliedAt)}` : null),
             remaining: money(f.amount - f.paid),
+            suggested: money(f.amount - f.paid),
+            allowsExcess: false,
           })),
         ...debtItems
           .filter((i) => money(i.remaining) > 0)
@@ -170,21 +213,39 @@ async function getDue(tenantId, leaseId, scopeAgentId) {
             label: i.label || OPENING_DEBT_TYPE_LABELS[i.debtType] || 'Dette initiale',
             detail: frMonth(i.periodMonth) || i.periodMonth || null,
             remaining: money(i.remaining),
+            suggested: money(i.remaining),
+            allowsExcess: false,
           })),
-      ],
+    ];
+
+    return {
+      leaseId,
+      leaseStatus: lease.status,
+      monthlyRent,
+      // Les natures encaissables par l'appelant : l'écran s'y fie pour proposer — ou non — la ligne
+      // libre, qui ne figure dans aucun « dû » puisqu'elle se saisit au guichet.
+      allowedKinds: LINE_KINDS.filter((k) => allowedKinds.includes(k)),
+      lines: lines.filter((l) => allowedKinds.includes(l.kind)),
     };
   } finally {
     conn.release();
   }
 }
 
-function assertLines(lines) {
+function assertLines(lines, allowedKinds = LINE_KINDS) {
   if (!Array.isArray(lines) || lines.length === 0) {
     throw new ApiError(400, 'Cochez au moins une ligne à encaisser.');
   }
   const seen = new Set();
   for (const line of lines) {
     if (!LINE_KINDS.includes(line.kind)) throw new ApiError(400, 'Nature de ligne inconnue.');
+    // L'écran ne propose que les natures autorisées, mais l'écran ne décide pas : une requête
+    // fabriquée à la main doit buter ici, AVANT la moindre écriture.
+    if (!allowedKinds.includes(line.kind)) {
+      throw new ApiError(403, KIND_PERMISSION[line.kind] === 'charges_enregistrer'
+        ? "Vous n'avez pas le droit d'encaisser des charges."
+        : "Vous n'avez pas le droit d'encaisser des loyers, pénalités ou impayés d'entrée.");
+    }
     if (money(line.amount) <= 0) throw new ApiError(400, 'Chaque ligne encaissée porte un montant.');
     if (line.kind === 'libre') {
       if (!String(line.label ?? '').trim()) {
@@ -225,8 +286,8 @@ function lineKey(base, suffix) {
  * Enregistre l'encaissement. Les lignes passent dans l'ordre où elles arrivent ; la première qui
  * échoue arrête tout et le résultat dit précisément ce qui a été enregistré avant elle.
  */
-async function record(tenantId, userId, leaseId, scopeAgentId, data) {
-  assertLines(data.lines);
+async function record(tenantId, userId, leaseId, scopeAgentId, data, allowedKinds = LINE_KINDS) {
+  assertLines(data.lines, allowedKinds);
   const common = { paidAt: data.paidAt, paymentMethod: data.paymentMethod, notes: data.notes ?? null };
 
   const recorded = [];
@@ -240,7 +301,16 @@ async function record(tenantId, userId, leaseId, scopeAgentId, data) {
           ...common, amount,
           idempotencyKey: lineKey(data.idempotencyKey, 'loyer'),
         });
-        recorded.push({ ...line, amount, monthsCovered: r.monthsCovered ?? null, paymentIds: (r.created ?? []).map((p) => p.id) });
+        // `createPayment` renvoie ses lignes sous `created`, chacune avec `paymentId` et le mois
+        // couvert : de quoi proposer la quittance WhatsApp sans la chercher dans le registre.
+        const created = r.created ?? [];
+        recorded.push({
+          ...line,
+          amount,
+          monthsCovered: r.monthsCovered ?? null,
+          paymentIds: created.map((p) => p.paymentId),
+          coversMonth: created[0]?.coversMonth ?? null,
+        });
       } else if (line.kind === 'charge') {
         await utilityCharges.recordManualPayment(tenantId, userId, line.refId, scopeAgentId, {
           ...common, amount, idempotencyKey: lineKey(data.idempotencyKey, `charge-${line.refId}`),
@@ -328,4 +398,4 @@ async function getReceiptParties(tenantId, leaseId, scopeAgentId) {
   };
 }
 
-module.exports = { getDue, record, getReceiptParties, LINE_KINDS };
+module.exports = { getDue, record, getReceiptParties, allowedKindsFor, LINE_KINDS, KIND_PERMISSION };

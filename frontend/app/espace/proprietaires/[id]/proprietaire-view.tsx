@@ -39,7 +39,7 @@ import { DepositTransferCard } from "./deposit-transfer-card";
 import { Badge } from "@/components/ui/badge";
 import { UtilityPointPanel } from "@/components/charges/utility-point-panel";
 import { ChargeRemittanceCard } from "@/components/charges/charge-remittance-card";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Attribution } from "@/components/ui/attribution";
 import {
   Card,
@@ -63,7 +63,6 @@ import { CommissionCard } from "./sections/commission-card";
 import { EscrowBalanceCard, RestrictedFinancialsNotice } from "./sections/escrow-card";
 import { MandateCard } from "./sections/mandate-card";
 import { EditOwnerForm, PortalLinkCard } from "./sections/owner-cards";
-import { PayoutForm } from "./sections/payout-form";
 import { UNIT_STATUS_BADGE } from "./sections/shared";
 
 export function ProprietaireView() {
@@ -401,10 +400,20 @@ function ProprietaireContent() {
             <CardDescription>Historique des loyers nets reversés à ce propriétaire.</CardDescription>
           </CardHeader>
           <CardContent className="flex flex-col gap-4">
+            {/* Un versement s'enregistre dans « Paiements », avec les salaires et les dépenses : un
+                seul endroit où l'argent sort du cabinet, un seul écran à tenir à jour (FedaPay,
+                plafonds, justificatifs). Cette fiche en montre l'historique. */}
             {canPayout && !archived && (fedapayOn ? (
               <FedapayNotice what="le versement des loyers à ce propriétaire" />
             ) : (
-              <PayoutForm ownerId={owner.id} ownerName={owner.name} accessToken={accessToken} onRecorded={load} />
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-surface px-3 py-2.5">
+                <p className="text-body-sm text-ink-soft">
+                  Pour verser à {owner.name}, passez par Paiements — objet « reversement propriétaire ».
+                </p>
+                <Link href="/espace/paiements" className={buttonVariants({ variant: "secondary", size: "sm" })}>
+                  Enregistrer un versement
+                </Link>
+              </div>
             ))}
 
             {payouts.length === 0 ? (

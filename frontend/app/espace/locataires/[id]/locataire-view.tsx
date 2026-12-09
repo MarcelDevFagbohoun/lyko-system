@@ -65,6 +65,10 @@ function LocataireContent() {
   const canManage = useCan("locataires");
   // Enregistrer un versement (loyer, pénalité, dette d'ouverture, lien de paiement) : permission dédiée.
   const canPay = useCan("loyers_encaisser");
+  const canCharges = useCan("charges_enregistrer");
+  // L'encaissement groupé réunit deux droits séparés : le comptable qui ne tient que les charges
+  // passe par la même caisse, mais n'y voit que ses lignes (le serveur filtre et revérifie).
+  const canCollect = canPay || canCharges;
   // Documents financiers (contrat de bail) : réservés à qui gère la relation
   // locataire ou à la comptabilité — la fiche elle-même est désormais
   // consultable par tout employé, mais pas la génération de documents.
@@ -266,12 +270,18 @@ function LocataireContent() {
           />
         )}
 
-        {canPay && activeLease && (
-          <CollectionCard leaseId={activeLease.id} accessToken={accessToken} onRecorded={load} />
+        {canCollect && activeLease && (
+          <CollectionCard
+            leaseId={activeLease.id}
+            renterFirstName={renter.firstName}
+            renterPhone={renter.phone}
+            accessToken={accessToken}
+            onRecorded={load}
+          />
         )}
 
         {activeLease ? (
-          <LeaseCard lease={activeLease} renterId={renter.id} renterFirstName={renter.firstName} renterPhone={renter.phone} accessToken={accessToken} canManage={canManage} canPay={canPay} canReadDocs={canReadDocs} isDg={isDg} onChanged={load} />
+          <LeaseCard lease={activeLease} renterId={renter.id} renterFirstName={renter.firstName} renterPhone={renter.phone} accessToken={accessToken} canManage={canManage} canPay={canPay} canReadDocs={canReadDocs} isDg={isDg} />
         ) : canManage ? (
           <NewLeaseCard renterId={renter.id} accessToken={accessToken} onCreated={load} />
         ) : (
@@ -368,7 +378,6 @@ function LocataireContent() {
                           canPay={canPay}
                           canReadDocs={canReadDocs}
                           isDg={isDg}
-                          onChanged={load}
                           readOnly
                         />
                       </div>

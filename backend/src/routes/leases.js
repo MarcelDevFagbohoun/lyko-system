@@ -3,14 +3,13 @@
 const multer = require('multer');
 const { Router } = require('express');
 const { ApiError } = require('../middleware/error');
-const { requireAuth, requireRole, requirePermission } = require('../middleware/auth');
+const { requireAuth, requireRole, requirePermission, requireAnyPermission } = require('../middleware/auth');
 const {
   createPaymentSchema,
   deletePaymentReasonSchema,
   endLeaseSchema,
   createLateFeeSchema,
   createLateFeePaymentSchema,
-  createOpeningDebtPaymentSchema,
   createOpeningDebtItemPaymentSchema,
   updateContractSchema,
   recordCollectionSchema,
@@ -54,6 +53,9 @@ const canRegularizeGl = requirePermission('comptabilite');
 // Paiements et quittances : agent (locataires) ET comptable (paiements/factures, section 5).
 // Enregistrer un versement de locataire : permission dédiée (la simple fiche locataire ne suffit plus).
 const canPayments = requirePermission('loyers_encaisser');
+// L'encaissement groupé réunit des natures qui relèvent de DEUX droits distincts : la porte s'ouvre
+// avec l'un ou l'autre, puis chaque ligne est vérifiée contre celui qu'elle exige (`leaseCollection`).
+const canCollect = requireAnyPermission('loyers_encaisser', 'charges_enregistrer');
 
 // Photo par élément d'état des lieux : mêmes contraintes que les photos de Bien (étape 5/9).
 const photoUpload = multer({
@@ -143,19 +145,20 @@ router.delete('/:leaseId/payments/:paymentId', canPayments, async (req, res, nex
 // GET /api/leases/:leaseId/collection — tout ce que doit ce locataire, ligne par ligne : loyer en
 // retard, charges impayées, pénalités, postes de dette initiale. C'est ce que l'écran d'encaissement
 // affiche avant toute saisie (demande utilisateur du 2026-12-09).
-router.get('/:leaseId/collection', canPayments, async (req, res, next) => {
+router.get('/:leaseId/collection', canCollect, async (req, res, next) => {
   const leaseId = Number(req.params.leaseId);
   if (!Number.isInteger(leaseId)) return next(new ApiError(400, 'Identifiant invalide'));
   try {
     const scopeAgentId = await resolvePropertyScope(req.user);
-    res.json(await leaseCollection.getDue(req.user.tenantId, leaseId, scopeAgentId));
+    const allowed = await leaseCollection.allowedKindsFor(req.user);
+    res.json(await leaseCollection.getDue(req.user.tenantId, leaseId, scopeAgentId, allowed));
   } catch (err) { next(err); }
 });
 
 // POST /api/leases/:leaseId/collection — enregistre l'encaissement groupé. Répond 207 quand une
 // ligne a échoué après que d'autres soient passées : le client doit alors dire précisément ce qui
 // a été encaissé et ce qui reste, plutôt que d'afficher un succès ou un échec également faux.
-router.post('/:leaseId/collection', canPayments, async (req, res, next) => {
+router.post('/:leaseId/collection', canCollect, async (req, res, next) => {
   const leaseId = Number(req.params.leaseId);
   if (!Number.isInteger(leaseId)) return next(new ApiError(400, 'Identifiant invalide'));
   const parsed = recordCollectionSchema.safeParse(req.body);
@@ -164,8 +167,9 @@ router.post('/:leaseId/collection', canPayments, async (req, res, next) => {
   }
   try {
     const scopeAgentId = await resolvePropertyScope(req.user);
+    const allowed = await leaseCollection.allowedKindsFor(req.user);
     const result = await leaseCollection.record(
-      req.user.tenantId, req.user.id, leaseId, scopeAgentId, parsed.data,
+      req.user.tenantId, req.user.id, leaseId, scopeAgentId, parsed.data, allowed,
     );
     logger.info('Encaissement groupé enregistré', {
       tenantId: req.user.tenantId, leaseId, lignes: result.recorded.length, total: result.total,
@@ -178,7 +182,7 @@ router.post('/:leaseId/collection', canPayments, async (req, res, next) => {
 // POST /api/leases/:leaseId/collection/receipt.pdf — le reçu du passage à la caisse, détaillant
 // chaque ligne. Généré à partir de ce qui vient d'être encaissé : il n'est pas rejouable plus tard,
 // chaque ligne gardant par ailleurs son propre justificatif (quittance de loyer, reçu de charge).
-router.post('/:leaseId/collection/receipt.pdf', canPayments, async (req, res, next) => {
+router.post('/:leaseId/collection/receipt.pdf', canCollect, async (req, res, next) => {
   const leaseId = Number(req.params.leaseId);
   if (!Number.isInteger(leaseId)) return next(new ApiError(400, 'Identifiant invalide'));
   const parsed = collectionReceiptSchema.safeParse(req.body);
@@ -340,34 +344,10 @@ router.get('/:leaseId/balance-snapshots', canPayments, async (req, res, next) =>
   }
 });
 
-// POST /api/leases/:leaseId/opening-debt/payments — régler (totalement ou
-// partiellement) la dette initiale déclarée à la création du bail. Table
-// dédiée plutôt qu'un ajout à `rent_payments` : cette dette n'est rattachée
-// à aucun mois de loyer précis, jamais de quittance mensuelle à générer.
-// Si le module comptabilité avancée est actif, génère la MÊME répartition
-// qu'un encaissement de loyer normal (commission cabinet + reste au
-// propriétaire, `dette_initiale_encaissee` dans le seed) — décision
-// explicite de l'utilisateur : cette dette est traitée comme un loyer en
-// retard finalement collecté, pas une opération à part.
-router.post('/:leaseId/opening-debt/payments', canPayments, async (req, res, next) => {
-  const leaseId = Number(req.params.leaseId);
-  if (!Number.isInteger(leaseId)) return next(new ApiError(400, 'Identifiant invalide'));
-
-  const parsed = createOpeningDebtPaymentSchema.safeParse(req.body);
-  if (!parsed.success) {
-    return next(new ApiError(400, 'Formulaire invalide', parsed.error.flatten().fieldErrors));
-  }
-  const data = parsed.data;
-
-  try {
-    const scopeAgentId = await resolvePropertyScope(req.user);
-    const { paymentId, remaining } = await leasePayments.payOpeningDebt(req.user.tenantId, req.user.id, leaseId, scopeAgentId, data);
-    logger.info('Dette initiale réglée', { tenantId: req.user.tenantId, leaseId, paymentId, amount: data.amount, by: req.user.id });
-    res.status(201).json({ paymentId, remaining });
-  } catch (err) {
-    next(err);
-  }
-});
+// Le règlement GLOBAL de la dette initiale (POST .../opening-debt/payments) a été retiré le
+// 2026-12-09 : il faisait double emploi avec le règlement poste par poste, plus précis, et avec la
+// caisse unique de la fiche locataire. Le moteur, lui, reste — `payOpeningDebtItem` l'appelle pour
+// chaque poste (`leasePayments.payOpeningDebt`), avec la même répartition comptable.
 
 // GET /api/leases/:leaseId/opening-debt/items — détail des impayés à l'entrée par type + mois
 // (demande utilisateur, 2026-11-12). Vide pour un bail créé avant cette fonctionnalité, ou créé sans

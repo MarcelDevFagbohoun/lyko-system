@@ -249,3 +249,82 @@ test("une clé d'envoi de longueur maximale ne fait pas déborder la colonne", a
   assert.equal(res.failure, null);
   assert.equal(res.total, 9000);
 });
+
+test('un comptable sans droit sur les loyers ne voit ni n’encaisse que les charges', async () => {
+  // `loyers_encaisser` et `charges_enregistrer` sont deux droits distincts (catalogue des
+  // permissions) : réunir les encaissements dans un seul écran ne doit pas réunir les droits.
+  const chargeId = await makeCharge(15000);
+  const feeId = await leasePayments.createLateFee(fx.tenantId, fx.dgId, fx.leaseId, null, {
+    amount: 4000, reason: 'Retard', appliedAt: today,
+  });
+
+  const [u] = await pool.query(
+    "INSERT INTO users (tenant_id, role, first_name, last_name, phone, password_hash) VALUES (:t, 'comptable', 'Compta', 'Test', :p, 'x')",
+    { t: fx.tenantId, p: `09${Math.floor(Math.random() * 100000000)}` },
+  );
+  await pool.query(
+    "INSERT INTO user_permissions (user_id, permission_key) VALUES (:id, 'charges_enregistrer')",
+    { id: u.insertId },
+  );
+  const comptable = { id: u.insertId, role: 'comptable' };
+
+  const kinds = await collection.allowedKindsFor(comptable);
+  assert.deepEqual([...kinds].sort(), ['charge', 'libre']);
+
+  // Il voit la charge du bail, pas la pénalité ni le loyer en retard.
+  const vue = await collection.getDue(fx.tenantId, fx.leaseId, null, kinds);
+  assert.deepEqual([...new Set(vue.lines.map((l) => l.kind))], ['charge']);
+
+  // Et une requête fabriquée à la main pour encaisser la pénalité est refusée AVANT toute écriture.
+  await rejectsWith(
+    collection.record(fx.tenantId, comptable.id, fx.leaseId, null, {
+      ...common,
+      lines: [
+        { kind: 'charge', refId: chargeId, label: 'SBEE', amount: 5000 },
+        { kind: 'penalite', refId: feeId, label: 'Pénalité', amount: 4000 },
+      ],
+    }, kinds),
+    /pas le droit/i,
+    403,
+  );
+  const [[{ n }]] = await pool.query(
+    'SELECT COUNT(*) AS n FROM utility_payments WHERE tenant_id = :t', { t: fx.tenantId },
+  );
+  assert.equal(Number(n), 0, 'la charge ne doit pas être passée avant le refus');
+
+  // Le DG, lui, a tout.
+  assert.deepEqual(
+    [...(await collection.allowedKindsFor({ id: fx.dgId, role: 'dg' }))].sort(),
+    ['charge', 'dette', 'libre', 'loyer', 'penalite'],
+  );
+});
+
+test('un bail à jour propose quand même le loyer, en avance', async () => {
+  // Le registre permettait de régler plusieurs mois d'un coup, y compris sans retard. La caisse
+  // unique doit garder ça : sinon un locataire qui paie trois mois d'avance n'a plus d'écran.
+  await pool.query('DELETE FROM rent_payments WHERE lease_id = :l', { l: fx.leaseId });
+  const [[lease]] = await pool.query('SELECT monthly_rent FROM leases WHERE id = :l', { l: fx.leaseId });
+  const monthlyRent = Number(lease.monthly_rent);
+
+  // On solde tout ce qui est dû, puis on regarde ce que la caisse propose.
+  const avant = await due();
+  const owed = avant.lines.find((l) => l.kind === 'loyer')?.remaining ?? 0;
+  if (owed > 0) {
+    await record([{ kind: 'loyer', refId: null, label: 'Loyer', amount: owed }]);
+  }
+
+  const apres = await due();
+  const loyer = apres.lines.find((l) => l.kind === 'loyer');
+  assert.ok(loyer, 'la ligne de loyer doit rester proposée même sans retard');
+  assert.equal(loyer.remaining, 0, 'plus rien n’est dû');
+  assert.equal(loyer.suggested, monthlyRent, 'le montant proposé est un mois de loyer');
+  assert.equal(loyer.allowsExcess, true, 'le loyer est la seule ligne qui peut dépasser le dû');
+  assert.match(loyer.label, /avance/i);
+
+  // Et une avance de trois mois passe, sans plafond.
+  const res = await record([{ kind: 'loyer', refId: null, label: 'Loyer', amount: monthlyRent * 3 }]);
+  assert.equal(res.failure, null);
+  assert.equal(res.recorded[0].monthsCovered, 3);
+  assert.equal(res.recorded[0].paymentIds.length, 3, 'une quittance par mois');
+  assert.ok(res.recorded[0].coversMonth, 'le mois couvert sert au message WhatsApp de quittance');
+});

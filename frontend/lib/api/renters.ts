@@ -717,19 +717,6 @@ export function payLateFee(
   });
 }
 
-/** Règle (total ou partiel) les impayés existants d'un bail — voir `Lease.openingDebtRemaining`. */
-export function payOpeningDebt(
-  accessToken: string,
-  leaseId: number,
-  input: { amount: number; paymentMethod: PaymentMethod; paidAt: string; notes?: string; idempotencyKey?: string },
-) {
-  return apiFetch<{ paymentId: number; remaining: number }>(`/api/leases/${leaseId}/opening-debt/payments`, {
-    method: "POST",
-    accessToken,
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(input),
-  });
-}
 
 /** Détail des impayés à l'entrée par type + mois — vide si ce bail n'a pas été créé avec ce détail. */
 export function getOpeningDebtItems(accessToken: string, leaseId: number) {
@@ -1160,13 +1147,28 @@ export type DueLine = {
   refId: number | null;
   label: string;
   detail: string | null;
+  /** Ce qui reste dû sur cette pièce (0 pour un loyer à jour, qu'on peut régler d'avance). */
   remaining: number;
+  /** Montant prérempli dans la caisse — le reste dû, ou un loyer mensuel pour une avance. */
+  suggested: number;
+  /**
+   * Le loyer peut dépasser ce qui est dû : plusieurs mois réglés d'un coup, le serveur répartit et
+   * sort une quittance par mois. Les autres pièces ont un montant fixe — le dépassement y serait
+   * une faute de saisie.
+   */
+  allowsExcess: boolean;
 };
 
 export type LeaseDue = {
   leaseId: number;
   leaseStatus: string;
   monthlyRent: number | null;
+  /**
+   * Les natures que CET utilisateur a le droit d'encaisser — « loyers_encaisser » et
+   * « charges_enregistrer » étant deux droits séparés. L'écran s'y fie pour proposer la ligne
+   * libre, qui ne figure dans aucun dû puisqu'elle se saisit au guichet. Le serveur revérifie.
+   */
+  allowedKinds: CollectionKind[];
   lines: DueLine[];
 };
 
@@ -1179,8 +1181,16 @@ export type CollectionInput = {
 };
 
 export type CollectionResult = {
-  recorded: { kind: CollectionKind; refId: number | null; label?: string | null; detail?: string | null; amount: number }[];
+  recorded: {
+    kind: CollectionKind; refId: number | null; label?: string | null; detail?: string | null; amount: number;
+    /** Ligne de loyer : les mois couverts et les quittances générées (une par mois). */
+    monthsCovered?: number | null;
+    paymentIds?: number[];
+    coversMonth?: string | null;
+  }[];
   total: number;
+  /** Vrai quand l'encaissement est parti dans la file hors ligne, pas encore enregistré au serveur. */
+  queued?: boolean;
   /** Renseigné quand une ligne a échoué APRÈS que d'autres soient passées : il faut le dire. */
   failure: { line: { kind: CollectionKind; refId: number | null; label: string | null; amount: number }; message: string } | null;
 };
@@ -1188,13 +1198,45 @@ export type CollectionResult = {
 export const getLeaseDue = (accessToken: string, leaseId: number) =>
   apiFetch<LeaseDue>(`/api/leases/${leaseId}/collection`, { accessToken });
 
-export const recordCollection = (accessToken: string, leaseId: number, body: CollectionInput) =>
-  apiFetch<CollectionResult>(`/api/leases/${leaseId}/collection`, {
-    method: "POST",
-    accessToken,
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
+/**
+ * Encaissement groupé. Comme le paiement de loyer et le règlement de charge qu'il remplace, il sait
+ * travailler hors ligne : sans réseau, il part dans la file (IndexedDB) et sera rejoué au retour de
+ * la connexion. La clé d'idempotence voyage avec lui, donc un rejeu n'encaisse jamais deux fois.
+ *
+ * Ce qu'il faut savoir et dire à l'écran : rejoué plus tard, personne ne lit son compte rendu. Si
+ * une ligne échoue à ce moment-là (période comptable fermée entre-temps, pièce déjà réglée par un
+ * collègue), les lignes passées avant elle restent enregistrées et l'échec n'est visible qu'en
+ * rouvrant la fiche. Hors ligne, on encaisse quand même — mais on le sait.
+ */
+export async function recordCollection(
+  accessToken: string,
+  leaseId: number,
+  body: CollectionInput,
+): Promise<CollectionResult> {
+  const path = `/api/leases/${leaseId}/collection`;
+  try {
+    return await apiFetch<CollectionResult>(path, {
+      method: "POST",
+      accessToken,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  } catch (err) {
+    const { isNetworkError, enqueueMutation } = await import("@/lib/offline/queue");
+    if (isNetworkError(err)) {
+      const total = body.lines.reduce((sum, l) => sum + l.amount, 0);
+      await enqueueMutation({
+        kind: "collection",
+        method: "POST",
+        path,
+        body,
+        summary: `Encaissement — ${total} FCFA (${body.lines.length} ligne${body.lines.length > 1 ? "s" : ""})`,
+      });
+      return { recorded: [], total, failure: null, queued: true };
+    }
+    throw err;
+  }
+}
 
 export function collectionReceiptPath(leaseId: number) {
   return `/api/leases/${leaseId}/collection/receipt.pdf`;

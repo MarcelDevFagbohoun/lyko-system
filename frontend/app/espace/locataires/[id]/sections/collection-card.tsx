@@ -1,11 +1,13 @@
 "use client";
 
 import * as React from "react";
-import { FileText, Plus, Trash2, Wallet } from "lucide-react";
+import { FileText, Plus, Send, Trash2, Wallet } from "lucide-react";
 import { ApiError, openAuthenticatedPdfViaPost } from "@/lib/api/client";
 import {
   collectionReceiptPath,
+  generateReceiptShareLink,
   getLeaseDue,
+  receiptShareUrl,
   recordCollection,
   type CollectionKind,
   type CollectionResult,
@@ -13,9 +15,11 @@ import {
   type LeaseDue,
   type PaymentMethod,
 } from "@/lib/api/renters";
-import { cn, formatFcfa } from "@/lib/utils";
+import { buildReceiptMessage, cn, formatFcfa } from "@/lib/utils";
+import { buildWhatsAppHref } from "@/lib/validation/auth";
+import { useAuth } from "@/lib/auth/auth-context";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Field, Input } from "@/components/ui/input";
 import { useToast } from "@/lib/toast/toast-context";
@@ -62,7 +66,10 @@ type Row = {
   refId: number | null;
   label: string;
   detail: string | null;
+  /** Ce qui reste dû — null pour une ligne libre, qui ne doit rien à personne avant d'être saisie. */
   remaining: number | null;
+  /** Le loyer peut dépasser le dû (plusieurs mois d'un coup) ; les autres pièces, non. */
+  allowsExcess: boolean;
   checked: boolean;
   amount: string;
 };
@@ -70,16 +77,37 @@ type Row = {
 const keyOf = (line: DueLine) => `${line.kind}:${line.refId ?? "loyer"}`;
 const todayIso = () => new Date().toISOString().slice(0, 10);
 
+/**
+ * Combien de mois de loyer le montant saisi couvre. Le serveur reste seul juge de la répartition
+ * exacte (mois partiellement réglés, prorata d'entrée) ; cette phrase sert à repérer une faute de
+ * frappe avant d'encaisser — 600 000 au lieu de 60 000 saute aux yeux quand l'écran dit « 10 mois ».
+ */
+function monthsHint(row: { amount: string }, monthlyRent: number | null): string | null {
+  const value = Number(row.amount) || 0;
+  if (!monthlyRent || monthlyRent <= 0 || value <= 0) return null;
+  const months = value / monthlyRent;
+  if (months < 1) return null;
+  const whole = Math.floor(months + 0.001);
+  if (whole < 2) return null;
+  const rest = value - whole * monthlyRent;
+  return `environ ${whole} mois de loyer${rest > 0 ? `, plus ${formatFcfa(rest)}` : ""} — une quittance par mois`;
+}
+
 export function CollectionCard({
   leaseId,
+  renterFirstName,
+  renterPhone,
   accessToken,
   onRecorded,
 }: {
   leaseId: number;
+  renterFirstName: string;
+  renterPhone: string;
   accessToken: string | null;
   onRecorded: () => void;
 }) {
   const toast = useToast();
+  const { tenant } = useAuth();
   const [due, setDue] = React.useState<LeaseDue | null>(null);
   const [rows, setRows] = React.useState<Row[]>([]);
   const [paidAt, setPaidAt] = React.useState(todayIso);
@@ -87,6 +115,8 @@ export function CollectionCard({
   const [submitting, setSubmitting] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [result, setResult] = React.useState<CollectionResult | null>(null);
+  // Quittance du loyer tout juste encaissé, prête à envoyer au locataire.
+  const [receiptLink, setReceiptLink] = React.useState<{ amount: number; coversMonth: string; url: string } | null>(null);
 
   const load = React.useCallback(() => {
     if (!accessToken) return;
@@ -100,10 +130,12 @@ export function CollectionCard({
           label: l.label,
           detail: l.detail,
           remaining: l.remaining,
-          // Le loyer et les charges sont le cas courant d'un passage à la caisse ; les pénalités et
-          // la dette d'entrée se négocient, on ne les coche pas à la place du gestionnaire.
-          checked: l.kind === "loyer" || l.kind === "charge",
-          amount: String(l.remaining),
+          allowsExcess: l.allowsExcess,
+          // Le loyer en retard et les charges sont le cas courant d'un passage à la caisse ; les
+          // pénalités, la dette d'entrée et une avance de loyer se négocient — on ne les coche pas
+          // à la place du gestionnaire.
+          checked: (l.kind === "loyer" && l.remaining > 0) || l.kind === "charge",
+          amount: String(l.suggested),
         })));
       })
       .catch((err) => setError(err instanceof ApiError ? err.message : "Chargement impossible."));
@@ -116,14 +148,19 @@ export function CollectionCard({
   const addFreeRow = () =>
     setRows((rs) => [...rs, {
       key: `libre:${Date.now()}`,
-      kind: "libre", refId: null, label: "", detail: null, remaining: null, checked: true, amount: "",
+      kind: "libre", refId: null, label: "", detail: null, remaining: null,
+      allowsExcess: false, checked: true, amount: "",
     }]);
+
+  // « loyers_encaisser » et « charges_enregistrer » sont deux droits séparés : le serveur ne renvoie
+  // que les natures autorisées, et la ligne libre (qui devient une charge) suit le droit charges.
+  const canAddFree = due?.allowedKinds?.includes("libre") ?? false;
 
   const selected = rows.filter((r) => r.checked);
   const total = selected.reduce((sum, r) => sum + (Number(r.amount) || 0), 0);
   const invalid = selected.filter((r) =>
     !(Number(r.amount) > 0)
-    || (r.remaining != null && Number(r.amount) > r.remaining)
+    || (!r.allowsExcess && r.remaining != null && Number(r.amount) > r.remaining)
     || (r.kind === "libre" && r.label.trim() === ""));
 
   async function submit() {
@@ -144,11 +181,28 @@ export function CollectionCard({
       };
       const res = await recordCollection(accessToken, leaseId, payload);
       setResult(res);
-      if (res.failure) {
+      if (res.queued) {
+        toast.warning("Sans réseau : encaissement mis en file, il partira au retour de la connexion.");
+      } else if (res.failure) {
         // Un succès affiché ici serait un mensonge : une partie de l'argent n'est pas enregistrée.
         toast.error(`Encaissement interrompu : ${res.failure.message}`);
       } else {
         toast.success(`${formatFcfa(res.total)} encaissés en ${res.recorded.length} ligne${res.recorded.length > 1 ? "s" : ""}.`);
+        // La quittance de loyer part par WhatsApp sans aller la chercher dans l'historique — c'est
+        // ce que faisait le registre avant la caisse unique, et le gestionnaire comptait dessus.
+        const rent = res.recorded.find((l) => l.kind === "loyer");
+        const paymentId = rent?.paymentIds?.[0];
+        if (paymentId) {
+          generateReceiptShareLink(accessToken, leaseId, paymentId)
+            .then((r) => setReceiptLink({
+              amount: rent.amount,
+              coversMonth: rent.coversMonth ?? "",
+              url: receiptShareUrl(r.token),
+            }))
+            // Best-effort : l'argent est encaissé, un échec ici ne doit jamais ressembler à un échec
+            // de l'encaissement. La quittance reste téléchargeable depuis le registre.
+            .catch(() => {});
+        }
       }
       load();
       onRecorded();
@@ -181,7 +235,8 @@ export function CollectionCard({
         </CardTitle>
         <CardDescription>
           Tout ce que doit le locataire, en une seule opération. Décochez ce qu&apos;il ne paie pas aujourd&apos;hui,
-          corrigez un montant s&apos;il ne règle qu&apos;une partie, ajoutez une ligne pour la poubelle ou un frais divers.
+          corrigez un montant s&apos;il ne règle qu&apos;une partie
+          {canAddFree ? ", ajoutez une ligne pour la poubelle ou un frais divers." : "."}
         </CardDescription>
       </CardHeader>
 
@@ -213,9 +268,41 @@ export function CollectionCard({
           </div>
         )}
 
+        {receiptLink && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-success-border bg-success-bg px-3 py-2.5">
+            <p className="text-body-sm text-success-fg">
+              Quittance de loyer générée — prête à envoyer à {renterFirstName}.
+            </p>
+            <div className="flex items-center gap-2">
+              <a
+                href={buildWhatsAppHref(
+                  renterPhone,
+                  buildReceiptMessage({
+                    renterFirstName,
+                    coversMonth: receiptLink.coversMonth,
+                    amount: receiptLink.amount,
+                    url: receiptLink.url,
+                    companyName: tenant?.companyName,
+                  }),
+                )}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={buttonVariants({ variant: "whatsapp", size: "sm" })}
+              >
+                <Send size={14} /> Envoyer la quittance
+              </a>
+              <Button type="button" variant="ghost" size="sm" onClick={() => setReceiptLink(null)}>
+                Fermer
+              </Button>
+            </div>
+          </div>
+        )}
+
         {due && rows.length === 0 && (
           <p className="rounded-lg border border-border bg-surface px-3 py-2.5 text-body-sm text-ink-muted">
-            Ce locataire est à jour. Vous pouvez tout de même encaisser un frais divers.
+            {canAddFree
+              ? "Rien à encaisser pour l'instant. Vous pouvez tout de même ajouter un frais divers."
+              : "Rien à encaisser pour l'instant."}
           </p>
         )}
 
@@ -249,12 +336,17 @@ export function CollectionCard({
                         )}
                       </span>
                       {row.detail && <span className="text-body-xs text-ink-muted">{row.detail}</span>}
-                      {row.remaining != null && (
+                      {row.remaining != null && row.remaining > 0 && (
                         <span className="text-body-xs text-ink-muted">
                           reste dû {formatFcfa(row.remaining)}
                           {Number(row.amount) > 0 && Number(row.amount) < row.remaining
                             && ` · règlement partiel, il restera ${formatFcfa(row.remaining - Number(row.amount))}`}
                         </span>
+                      )}
+                      {/* Le loyer est la seule ligne qui peut dépasser le dû : on dit combien de
+                          mois le montant saisi couvre, pour qu'un zéro de trop se voie tout de suite. */}
+                      {row.allowsExcess && monthsHint(row, due?.monthlyRent ?? null) && (
+                        <span className="text-body-xs text-ink-soft">{monthsHint(row, due?.monthlyRent ?? null)}</span>
                       )}
                     </div>
 
@@ -283,9 +375,11 @@ export function CollectionCard({
               ))}
             </ul>
 
-            <Button variant="ghost" onClick={addFreeRow} className="w-full sm:w-auto">
-              <Plus size={16} /> Ajouter une ligne
-            </Button>
+            {canAddFree && (
+              <Button variant="ghost" onClick={addFreeRow} className="w-full sm:w-auto">
+                <Plus size={16} /> Ajouter une ligne
+              </Button>
+            )}
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <Field label="Date du paiement" htmlFor="col-date" required>
