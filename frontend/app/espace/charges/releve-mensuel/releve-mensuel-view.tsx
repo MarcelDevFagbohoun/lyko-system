@@ -4,6 +4,7 @@ import * as React from "react";
 import { ClipboardList } from "lucide-react";
 import { ApiError } from "@/lib/api/client";
 import { useAuth } from "@/lib/auth/auth-context";
+import { useCan } from "@/lib/auth/use-can";
 import { listProperties, type PropertyListItem } from "@/lib/api/properties";
 import {
   getMonthReadings,
@@ -37,6 +38,10 @@ const COLS = 5;
 
 export function ReleveMensuelView() {
   const { accessToken } = useAuth();
+  // Saisir un relevé crée des charges : cela demande « charges_enregistrer », pas seulement le
+  // droit de consulter. Sans lui, l'écran reste lisible mais sans champ ni bouton — laisser
+  // remplir une tournée de sept compteurs pour la refuser à l'envoi serait cruel.
+  const canRecord = useCan("charges_enregistrer");
   const toast = useToast();
   const [properties, setProperties] = React.useState<PropertyListItem[] | null>(null);
   const [propertyId, setPropertyId] = React.useState<number | null>(null);
@@ -158,9 +163,9 @@ export function ReleveMensuelView() {
 
                 {data.shared.map((s) => (
                   <TableBody key={s.meterId}>
-                    <ReadingRow line={s} value={inputs[s.meterId] ?? ""} onChange={(v) => setInputs((i) => ({ ...i, [s.meterId]: v }))} isHeader />
+                    <ReadingRow line={s} value={inputs[s.meterId] ?? ""} onChange={(v) => setInputs((i) => ({ ...i, [s.meterId]: v }))} canRecord={canRecord} isHeader />
                     {s.decomptes.map((d) => (
-                      <ReadingRow key={d.meterId} line={d} value={inputs[d.meterId] ?? ""} onChange={(v) => setInputs((i) => ({ ...i, [d.meterId]: v }))} />
+                      <ReadingRow key={d.meterId} line={d} value={inputs[d.meterId] ?? ""} onChange={(v) => setInputs((i) => ({ ...i, [d.meterId]: v }))} canRecord={canRecord} />
                     ))}
                   </TableBody>
                 ))}
@@ -171,7 +176,7 @@ export function ReleveMensuelView() {
                       <TableCell colSpan={COLS} className="font-label-md text-ink">Compteurs personnels</TableCell>
                     </TableRow>
                     {data.personal.map((p) => (
-                      <ReadingRow key={p.meterId} line={p} value={inputs[p.meterId] ?? ""} onChange={(v) => setInputs((i) => ({ ...i, [p.meterId]: v }))} />
+                      <ReadingRow key={p.meterId} line={p} value={inputs[p.meterId] ?? ""} onChange={(v) => setInputs((i) => ({ ...i, [p.meterId]: v }))} canRecord={canRecord} />
                     ))}
                   </TableBody>
                 )}
@@ -184,6 +189,14 @@ export function ReleveMensuelView() {
                 </p>
               )}
 
+              {!canRecord && (
+                <p className="rounded-lg border border-border bg-surface-muted px-3 py-2.5 text-body-sm text-ink-muted">
+                  Vous pouvez consulter les relevés, mais pas les saisir. La saisie demande la permission
+                  « Enregistrer les charges ».
+                </p>
+              )}
+
+              {canRecord && (
               <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
                 <Button onClick={save} disabled={toSave.length === 0 || invalid.length > 0 || saving} className="w-full sm:w-auto">
                   {saving
@@ -196,6 +209,7 @@ export function ReleveMensuelView() {
                   Tout part ensemble : si un index est refusé, rien n&apos;est enregistré.
                 </p>
               </div>
+              )}
             </>
           )}
         </CardContent>
@@ -208,11 +222,13 @@ function ReadingRow({
   line,
   value,
   onChange,
+  canRecord,
   isHeader = false,
 }: {
   line: ReadingLine;
   value: string;
   onChange: (value: string) => void;
+  canRecord: boolean;
   isHeader?: boolean;
 }) {
   const done = line.alreadyRead != null;
@@ -262,6 +278,8 @@ function ReadingRow({
           </span>
         ) : blocked ? (
           <span className="text-body-xs text-warning-fg">déjà relevé en {blocked}</span>
+        ) : !canRecord ? (
+          <span className="text-body-xs text-ink-muted">à relever</span>
         ) : (
           <Input
             inputMode="decimal"

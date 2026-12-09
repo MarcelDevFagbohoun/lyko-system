@@ -158,3 +158,34 @@ test('deux règlements sur la même charge ne gonflent pas les totaux', async ()
   assert.equal(ligneA.remaining, 8000);
   assert.equal(prop.totals.amount, 20000);
 });
+
+test('un agent ne voit que les biens de son portefeuille', async () => {
+  const { a } = await configure();
+  await monthly.saveMonth(fx.tenantId, fx.dgId, null, fx.propertyId, MONTH, [{ meterId: a.id, indexEnd: 100 }]);
+
+  // Un agent à qui ce bien n'est PAS confié : le tableau ne doit rien lui montrer de ce bien.
+  const etranger = await board.getBoard(fx.tenantId, 999999, MONTH);
+  assert.equal(
+    etranger.properties.find((p) => p.propertyId === fx.propertyId),
+    undefined,
+    'le bien d’un autre agent ne doit pas apparaître',
+  );
+  assert.equal(etranger.totals.remaining, 0, 'ni son argent');
+
+  // Le même bien confié à un agent : il le voit, avec ses chiffres.
+  const [agent] = await pool.query(
+    `INSERT INTO users (tenant_id, role, first_name, last_name, phone, password_hash, status)
+     VALUES (:t, 'agent', 'Koffi', 'Agent', :ph, 'x', 'active')`,
+    { t: fx.tenantId, ph: `7${Date.now()}`.slice(0, 10) },
+  );
+  await pool.query('UPDATE properties SET agent_id = :a WHERE id = :p', { a: agent.insertId, p: fx.propertyId });
+  try {
+    const sien = await board.getBoard(fx.tenantId, agent.insertId, MONTH);
+    const prop = sien.properties.find((p) => p.propertyId === fx.propertyId);
+    assert.ok(prop, 'l’agent voit le bien qui lui est confié');
+    assert.equal(prop.totals.remaining, 20000);
+  } finally {
+    await pool.query('UPDATE properties SET agent_id = NULL WHERE id = :p', { p: fx.propertyId });
+    await pool.query('DELETE FROM users WHERE id = :id', { id: agent.insertId });
+  }
+});

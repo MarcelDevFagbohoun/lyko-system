@@ -138,3 +138,13 @@ test('deux compteurs partagés peuvent avoir chacun leur décompte A', async () 
   const labels = result.shared.flatMap((s) => s.decomptes.map((d) => d.decompteLabel));
   assert.deepEqual(labels.sort(), ['A', 'A'], 'le repère est unique par compteur, pas par bien');
 });
+
+test('un agent hors portefeuille ne configure ni ne lit ce bien', async () => {
+  // 999999 : un agent à qui ce bien n'est pas confié. 404 et non 403 — on ne révèle pas qu'un
+  // bien existe à quelqu'un qui n'a pas à le savoir.
+  await rejectsWith(setup.getSetup(fx.tenantId, fx.propertyId, 999999), /introuvable/i, 404);
+  await rejectsWith(
+    setup.createShared(fx.tenantId, fx.dgId, fx.propertyId, 999999, shared()),
+    /introuvable/i, 404,
+  );
+});

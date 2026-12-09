@@ -175,3 +175,12 @@ test('le même mois ne se relève pas deux fois', async () => {
     /déjà relevé/, 409,
   );
 });
+
+test('un agent hors portefeuille ne relève ni ne consulte ce bien', async () => {
+  const { a } = await configure();
+  await rejectsWith(monthly.getMonth(fx.tenantId, 999999, fx.propertyId, MONTH), /introuvable/i, 404);
+  await rejectsWith(
+    monthly.saveMonth(fx.tenantId, fx.dgId, 999999, fx.propertyId, MONTH, [{ meterId: a.id, indexEnd: 120 }]),
+    /introuvable/i, 404,
+  );
+});
