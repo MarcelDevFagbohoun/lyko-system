@@ -12,6 +12,7 @@
 const { pool } = require('../config/db');
 const { toActor } = require('../utils/actor');
 const { EXPENSE_CATEGORIES } = require('../constants/expenses');
+const { chargeLabelOf } = require('../constants/charges');
 const { resolveRoleLabels } = require('../constants/roles');
 const { isoDate } = require('../utils/dates');
 
@@ -89,7 +90,7 @@ async function listDeletedEntries(tenantId, actorUserId = null, roleLabels = nul
     ...chargeRows.map((r) => ({
       type: 'charge',
       id: r.id,
-      label: `${r.utility_type === 'soneb' ? 'SONEB' : 'SBEE'} — ${r.renter_first_name} ${r.renter_last_name} (${r.unit_code})`,
+      label: `${chargeLabelOf(r.utility_type, r.label)} — ${r.renter_first_name} ${r.renter_last_name} (${r.unit_code})`,
       amount: Number(r.amount),
       date: isoDate(r.billed_at),
       createdBy: toActor(r.created_first_name, r.created_last_name, r.created_role, roleLabels),
@@ -401,7 +402,7 @@ async function listRecentActivity(tenantId, limit = 60, actorUserId = null, filt
     })),
     ...charges[0].map((r) => ({
       type: 'charge_recorded',
-      label: `Charge ${r.utility_type === 'soneb' ? 'SONEB' : 'SBEE'} : ${r.r_fn} ${r.r_ln} — ${Number(r.amount).toLocaleString('fr-FR')} FCFA`,
+      label: `Charge ${chargeLabelOf(r.utility_type, r.label)} : ${r.r_fn} ${r.r_ln} — ${Number(r.amount).toLocaleString('fr-FR')} FCFA`,
       actor: toActor(r.a_fn, r.a_ln, r.a_role, roleLabels),
       at: r.created_at,
     })),
@@ -469,7 +470,7 @@ async function listRecentActivity(tenantId, limit = 60, actorUserId = null, filt
     })),
     ...mainInvoicePayments[0].map((r) => ({
       type: 'main_invoice_payment_declared',
-      label: `Facture mère ${r.utility_type === 'soneb' ? 'SONEB' : 'SBEE'} déclarée payée : ${r.property_code} (${isoDate(r.period_start).slice(0, 7)}) — ${Number(r.main_paid_amount).toLocaleString('fr-FR')} FCFA`,
+      label: `Facture mère ${chargeLabelOf(r.utility_type, r.label)} déclarée payée : ${r.property_code} (${isoDate(r.period_start).slice(0, 7)}) — ${Number(r.main_paid_amount).toLocaleString('fr-FR')} FCFA`,
       actor: toActor(r.a_fn, r.a_ln, r.a_role, roleLabels),
       at: r.main_paid_recorded_at,
     })),

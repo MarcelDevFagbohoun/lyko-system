@@ -1148,3 +1148,54 @@ export function generatePortalLink(accessToken: string, renterId: number) {
     accessToken,
   });
 }
+
+/**
+ * L'encaissement groupé (2026-12-09) : un locataire passe à la caisse et règle en une fois son
+ * loyer, ses charges, ses pénalités et des frais divers.
+ */
+export type CollectionKind = "loyer" | "charge" | "penalite" | "dette" | "libre";
+
+export type DueLine = {
+  kind: CollectionKind;
+  refId: number | null;
+  label: string;
+  detail: string | null;
+  remaining: number;
+};
+
+export type LeaseDue = {
+  leaseId: number;
+  leaseStatus: string;
+  monthlyRent: number | null;
+  lines: DueLine[];
+};
+
+export type CollectionInput = {
+  paidAt: string;
+  paymentMethod: PaymentMethod;
+  notes?: string | null;
+  idempotencyKey?: string;
+  lines: { kind: CollectionKind; refId?: number | null; label?: string | null; amount: number }[];
+};
+
+export type CollectionResult = {
+  recorded: { kind: CollectionKind; refId: number | null; label?: string | null; detail?: string | null; amount: number }[];
+  total: number;
+  /** Renseigné quand une ligne a échoué APRÈS que d'autres soient passées : il faut le dire. */
+  failure: { line: { kind: CollectionKind; refId: number | null; label: string | null; amount: number }; message: string } | null;
+};
+
+export const getLeaseDue = (accessToken: string, leaseId: number) =>
+  apiFetch<LeaseDue>(`/api/leases/${leaseId}/collection`, { accessToken });
+
+export const recordCollection = (accessToken: string, leaseId: number, body: CollectionInput) =>
+  apiFetch<CollectionResult>(`/api/leases/${leaseId}/collection`, {
+    method: "POST",
+    accessToken,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+
+export function collectionReceiptPath(leaseId: number) {
+  return `/api/leases/${leaseId}/collection/receipt.pdf`;
+}

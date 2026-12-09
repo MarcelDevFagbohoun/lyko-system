@@ -279,6 +279,58 @@ async function getPaidTotal(chargeId, db = pool) {
 }
 
 /** Enregistre une facture sur un bail actif ; le montant est toujours consommation × prix unitaire. */
+/**
+ * Une charge locative SANS compteur : frais de poubelle, clé perdue, réparation refacturée
+ * (2026-12-09). Son montant est saisi tel quel — il n'y a ni index ni tarif à multiplier.
+ *
+ * Pas de garde anti-doublon par période, contrairement à `createCharge` : deux charges « autre »
+ * du même mois sur le même bail sont légitimes dès que leurs libellés diffèrent — la poubelle ET
+ * une clé perdue. C'est le libellé qui les distingue, pas la période.
+ */
+async function createFreeCharge(tenantId, userId, scopeAgentId, data) {
+  const label = String(data.label ?? '').trim();
+  if (label === '') throw new ApiError(400, 'Donnez un libellé à cette charge : « poubelle », « clé perdue »…');
+  const amount = Math.round(Number(data.amount) || 0);
+  if (amount <= 0) throw new ApiError(400, 'Le montant de la charge doit être supérieur à zéro.');
+
+  const conn = await pool.getConnection();
+  try {
+    await loadActiveLease(tenantId, data.leaseId, scopeAgentId);
+    await assertPeriodOpen(tenantId, data.billedAt);
+    await conn.beginTransaction();
+    await assertPeriodOpenLocked(conn, tenantId, data.billedAt);
+    if (data.idempotencyKey) await claimIdempotencyKey(conn, tenantId, 'charge_created', data.idempotencyKey);
+    const [result] = await conn.query(
+      `INSERT INTO utility_charges
+         (tenant_id, lease_id, utility_type, label, period_start, period_end, reading_start,
+          reading_end, unit_price, amount, billed_at, notes, recorded_by)
+       VALUES (:tenantId, :leaseId, 'autre', :label, :periodStart, :periodEnd, 0, 0, 0, :amount,
+               :billedAt, :notes, :recordedBy)`,
+      {
+        tenantId,
+        leaseId: data.leaseId,
+        label,
+        // Une charge sans compteur ne couvre pas une période de consommation : elle est datée du
+        // jour où elle est constatée, début et fin confondus. Mettre un mois entier laisserait
+        // croire à un relevé qui n'existe pas.
+        periodStart: data.billedAt,
+        periodEnd: data.billedAt,
+        amount,
+        billedAt: data.billedAt,
+        notes: data.notes ?? null,
+        recordedBy: userId,
+      },
+    );
+    await conn.commit();
+    return { chargeId: result.insertId, amount, label };
+  } catch (err) {
+    await conn.rollback().catch(() => {});
+    throw err;
+  } finally {
+    conn.release();
+  }
+}
+
 async function createCharge(tenantId, userId, scopeAgentId, data) {
   const conn = await pool.getConnection();
   try {
@@ -637,6 +689,7 @@ module.exports = {
   getPropertyChargesSummary,
   getUnpaidChargesForLease,
   createCharge,
+  createFreeCharge,
   updateCharge,
   listChargePayments,
   recordManualPayment,

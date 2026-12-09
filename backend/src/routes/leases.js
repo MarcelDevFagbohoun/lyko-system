@@ -13,6 +13,8 @@ const {
   createOpeningDebtPaymentSchema,
   createOpeningDebtItemPaymentSchema,
   updateContractSchema,
+  recordCollectionSchema,
+  collectionReceiptSchema,
 } = require('../validators/renters');
 const {
   startInspectionReportSchema,
@@ -23,10 +25,14 @@ const {
   recordTenantPayoutSchema,
   chargeRepairFeeSchema,
 } = require('../validators/inspections');
-const { streamReceiptPdf, streamEntryReceiptPdf, streamMoveOutPdf, streamMoveInPdf, streamLeaseContractPdf } = require('../services/pdf');
+const {
+  streamReceiptPdf, streamEntryReceiptPdf, streamMoveOutPdf, streamMoveInPdf, streamLeaseContractPdf,
+  streamCollectionReceiptPdf,
+} = require('../services/pdf');
 const { toPublicContract } = require('../services/leaseContract');
 const leaseContractActions = require('../services/leaseContractActions');
 const { resolvePropertyScope } = require('../services/scope');
+const leaseCollection = require('../services/leaseCollection');
 const { toActor } = require('../utils/actor');
 const { toPublicInspectionReport, toPublicMoveOutReport } = require('../services/inspection');
 const logger = require('../utils/logger');
@@ -134,6 +140,60 @@ router.delete('/:leaseId/payments/:paymentId', canPayments, async (req, res, nex
 });
 
 // POST /api/leases/:leaseId/payments — enregistrer un paiement (génère la quittance).
+// GET /api/leases/:leaseId/collection — tout ce que doit ce locataire, ligne par ligne : loyer en
+// retard, charges impayées, pénalités, postes de dette initiale. C'est ce que l'écran d'encaissement
+// affiche avant toute saisie (demande utilisateur du 2026-12-09).
+router.get('/:leaseId/collection', canPayments, async (req, res, next) => {
+  const leaseId = Number(req.params.leaseId);
+  if (!Number.isInteger(leaseId)) return next(new ApiError(400, 'Identifiant invalide'));
+  try {
+    const scopeAgentId = await resolvePropertyScope(req.user);
+    res.json(await leaseCollection.getDue(req.user.tenantId, leaseId, scopeAgentId));
+  } catch (err) { next(err); }
+});
+
+// POST /api/leases/:leaseId/collection — enregistre l'encaissement groupé. Répond 207 quand une
+// ligne a échoué après que d'autres soient passées : le client doit alors dire précisément ce qui
+// a été encaissé et ce qui reste, plutôt que d'afficher un succès ou un échec également faux.
+router.post('/:leaseId/collection', canPayments, async (req, res, next) => {
+  const leaseId = Number(req.params.leaseId);
+  if (!Number.isInteger(leaseId)) return next(new ApiError(400, 'Identifiant invalide'));
+  const parsed = recordCollectionSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return next(new ApiError(400, 'Formulaire invalide', parsed.error.flatten().fieldErrors));
+  }
+  try {
+    const scopeAgentId = await resolvePropertyScope(req.user);
+    const result = await leaseCollection.record(
+      req.user.tenantId, req.user.id, leaseId, scopeAgentId, parsed.data,
+    );
+    logger.info('Encaissement groupé enregistré', {
+      tenantId: req.user.tenantId, leaseId, lignes: result.recorded.length, total: result.total,
+      interrompu: result.failure != null, by: req.user.id,
+    });
+    res.status(result.failure ? 207 : 201).json(result);
+  } catch (err) { next(err); }
+});
+
+// POST /api/leases/:leaseId/collection/receipt.pdf — le reçu du passage à la caisse, détaillant
+// chaque ligne. Généré à partir de ce qui vient d'être encaissé : il n'est pas rejouable plus tard,
+// chaque ligne gardant par ailleurs son propre justificatif (quittance de loyer, reçu de charge).
+router.post('/:leaseId/collection/receipt.pdf', canPayments, async (req, res, next) => {
+  const leaseId = Number(req.params.leaseId);
+  if (!Number.isInteger(leaseId)) return next(new ApiError(400, 'Identifiant invalide'));
+  const parsed = collectionReceiptSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return next(new ApiError(400, 'Formulaire invalide', parsed.error.flatten().fieldErrors));
+  }
+  try {
+    const scopeAgentId = await resolvePropertyScope(req.user);
+    const { tenant, renter, lease } = await leaseCollection.getReceiptParties(
+      req.user.tenantId, leaseId, scopeAgentId,
+    );
+    streamCollectionReceiptPdf(res, { tenant, renter, lease, collection: parsed.data });
+  } catch (err) { next(err); }
+});
+
 router.post('/:leaseId/payments', canPayments, async (req, res, next) => {
   const leaseId = Number(req.params.leaseId);
   if (!Number.isInteger(leaseId)) return next(new ApiError(400, 'Identifiant invalide'));

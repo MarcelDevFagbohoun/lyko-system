@@ -301,6 +301,42 @@ const createPaymentSchema = z.object({
   idempotencyKey: idempotencyKeySchema,
 });
 
+/**
+ * Encaissement groupé (2026-12-09) : une seule opération de caisse qui règle à la fois le loyer,
+ * des charges, des pénalités, des postes de dette initiale et des lignes libres.
+ *
+ * Le montant de chaque ligne est libre : s'il est inférieur au reste dû, la pièce reste
+ * partiellement réglée — c'est la règle que l'utilisateur a choisie.
+ */
+const collectionLineSchema = z.object({
+  kind: z.enum(['loyer', 'charge', 'penalite', 'dette', 'libre']),
+  refId: z.number().int().positive().optional().nullable(),
+  label: optionalText(120),
+  amount: amountSchema.refine((v) => v > 0, 'Le montant doit être supérieur à 0'),
+});
+
+const recordCollectionSchema = z.object({
+  paymentMethod: z.enum(PAYMENT_METHODS, { errorMap: () => ({ message: 'Mode de paiement invalide' }) }),
+  paidAt: dateSchema,
+  notes: optionalText(255),
+  idempotencyKey: idempotencyKeySchema,
+  lines: z.array(collectionLineSchema).min(1, 'Cochez au moins une ligne à encaisser'),
+});
+
+/** Le reçu du passage à la caisse : rendu à partir de ce qui vient d'être encaissé. */
+const collectionReceiptSchema = z.object({
+  paidAt: dateSchema,
+  paymentMethod: z.enum(PAYMENT_METHODS),
+  notes: optionalText(255),
+  total: amountSchema,
+  recorded: z.array(z.object({
+    kind: z.enum(['loyer', 'charge', 'penalite', 'dette', 'libre']),
+    label: optionalText(150),
+    detail: optionalText(150),
+    amount: amountSchema,
+  })).min(1),
+});
+
 // Conditions particulières du contrat de bail (étape 46) — seule partie personnalisable du contrat
 // (le reste est calculé automatiquement depuis les données du bail), par bail, jamais par entreprise.
 const updateContractSchema = z.object({
@@ -350,6 +386,8 @@ module.exports = {
   createLeaseSchema,
   endLeaseSchema,
   createPaymentSchema,
+  recordCollectionSchema,
+  collectionReceiptSchema,
   deletePaymentReasonSchema,
   createLateFeeSchema,
   createLateFeePaymentSchema,

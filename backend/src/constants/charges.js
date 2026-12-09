@@ -7,6 +7,26 @@ const UTILITY_TYPES = [
 ];
 const UTILITY_TYPE_KEYS = UTILITY_TYPES.map((t) => t.key);
 
+/**
+ * Toutes les natures qu'une charge locative peut porter — les deux fluides, plus « autre » pour ce
+ * qui se refacture sans compteur : frais de poubelle, clé perdue, réparation (2026-12-09).
+ *
+ * Volontairement distinct d'`UTILITY_TYPES` : le monde des COMPTEURS ne connaît que l'eau et
+ * l'électricité, et les formulaires qui exigent des index doivent continuer à refuser « autre ».
+ */
+const CHARGE_TYPES = [...UTILITY_TYPES, { key: 'autre', label: 'Autre charge' }];
+const CHARGE_TYPE_KEYS = CHARGE_TYPES.map((t) => t.key);
+const CHARGE_TYPE_LABELS = Object.fromEntries(CHARGE_TYPES.map((t) => [t.key, t.label]));
+
+/**
+ * Le nom d'une charge à l'écran et sur un reçu. Pour « autre », le libellé saisi EST
+ * l'information : « Autre charge » ne dirait pas au locataire ce qu'il a payé.
+ */
+function chargeLabelOf(utilityType, label = null) {
+  if (utilityType === 'autre') return String(label ?? '').trim() || 'Autre charge';
+  return CHARGE_TYPE_LABELS[utilityType] ?? utilityType;
+}
+
 const CHARGE_STATUSES = ['impayee', 'partiellement_payee', 'payee'];
 const CHARGE_STATUS_LABELS = { impayee: 'Impayée', partiellement_payee: 'Partiellement payée', payee: 'Payée' };
 
@@ -47,6 +67,10 @@ module.exports = {
   UTILITY_ALERT_RULES,
   UTILITY_TYPES,
   UTILITY_TYPE_KEYS,
+  CHARGE_TYPES,
+  CHARGE_TYPE_KEYS,
+  CHARGE_TYPE_LABELS,
+  chargeLabelOf,
   CHARGE_STATUSES,
   CHARGE_STATUS_LABELS,
   DIFFERENCE_ALERT_PCT,

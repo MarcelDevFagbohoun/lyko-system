@@ -44,6 +44,7 @@ import { useCan } from "@/lib/auth/use-can";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import { LeaseCard, NewLeaseCard } from "./sections/lease-cards";
 import { EditRenterForm, PortalLinkCard } from "./sections/renter-cards";
+import { CollectionCard } from "./sections/collection-card";
 
 export function LocataireView() {
   return (
@@ -263,6 +264,10 @@ function LocataireContent() {
             }
             onGenerate={() => generateLeasePaymentLink(accessToken, activeLease.id)}
           />
+        )}
+
+        {canPay && activeLease && (
+          <CollectionCard leaseId={activeLease.id} accessToken={accessToken} onRecorded={load} />
         )}
 
         {activeLease ? (

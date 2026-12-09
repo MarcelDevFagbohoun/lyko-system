@@ -6,7 +6,7 @@ const fs = require('fs');
 const path = require('path');
 const PDFDocument = require('pdfkit');
 const { EXPENSE_CATEGORIES } = require('../constants/expenses');
-const { UTILITY_TYPES } = require('../constants/charges');
+const { UTILITY_TYPES, chargeLabelOf } = require('../constants/charges');
 const { resolveRoleLabels } = require('../constants/roles');
 const { OPENING_DEBT_TYPE_LABELS } = require('../constants/openingDebt');
 const { paymentPeriodKey, periodEndOf } = require('./rentTracking');
@@ -645,7 +645,7 @@ function buildSubscriptionReceiptBuffer(args) {
 
 /** Reçu du règlement d'une facture SONEB/SBEE, remis au locataire (portail). */
 function streamChargeReceiptPdf(res, { tenant, renter, charge, payment }) {
-  const fluide = charge.utility_type === 'soneb' ? 'SONEB (eau)' : 'SBEE (électricité)';
+  const fluide = chargeLabelOf(charge.utility_type, charge.label);
   const paidOn = formatDateFr(isoDay(payment.paid_at));
   renderReceiptDocument(res, {
     tenant,
@@ -697,8 +697,74 @@ function streamChargeReceiptPdf(res, { tenant, renter, charge, payment }) {
  * À ne pas confondre avec `streamChargeReceiptPdf`, qui atteste d'un règlement DÉJÀ reçu. Ici rien
  * n'est encaissé : pas de tampon « payé », et le total est ce qui reste dû.
  */
+/**
+ * Reçu d'un ENCAISSEMENT GROUPÉ (2026-12-09) : le locataire a donné une somme en une fois, pour
+ * plusieurs choses à la fois — loyer, charges, pénalité, frais divers. Un seul papier, qui détaille
+ * chaque ligne et le total remis.
+ *
+ * C'est ce qu'il a réellement donné : seules les lignes effectivement enregistrées y figurent. Si
+ * une ligne a échoué, elle n'est pas sur le reçu — un reçu qui mentionnerait de l'argent non
+ * encaissé serait pire qu'un reçu incomplet.
+ */
+function streamCollectionReceiptPdf(res, { tenant, renter, lease, collection, issuer, verificationCode }) {
+  const paidOn = formatDateFr(isoDay(collection.paidAt));
+  const total = Number(collection.total) || 0;
+  const KIND_LABELS = {
+    loyer: 'Loyer',
+    charge: 'Charge locative',
+    penalite: 'Pénalité de retard',
+    dette: 'Impayé à l\'entrée',
+    libre: 'Frais divers',
+  };
+
+  // La désignation porte la période quand il y en a une : un reçu qui dit « SBEE » sans dire quel
+  // mois ne permet pas au locataire de vérifier ce qu'il a réglé. On ne répète pas le détail quand
+  // il redit déjà le libellé (pénalité dont le motif EST le libellé).
+  const rows = collection.recorded.map((line) => {
+    const label = String(line.label ?? '').trim();
+    const detail = String(line.detail ?? '').trim();
+    const designation = detail && detail !== label
+      ? `${label || KIND_LABELS[line.kind] || 'Autre'} — ${detail}`
+      : (label || detail || '-');
+    return [KIND_LABELS[line.kind] ?? 'Autre', designation, D.fcfa(line.amount)];
+  });
+
+  renderReceiptDocument(res, {
+    tenant,
+    filename: `recu-encaissement-${isoDay(collection.paidAt)}-${lease.id}.pdf`,
+    title: 'REÇU DE PAIEMENT',
+    subtitle: 'Encaissement groupé',
+    meta: [
+      ['Date', paidOn],
+      ['Mode de paiement', PAYMENT_METHOD_LABELS[collection.paymentMethod] ?? collection.paymentMethod],
+    ],
+    intro: { prefix: 'Reçu de ', bold: `${renter.first_name} ${renter.last_name}` },
+    parties: [
+      ['Locataire', `${renter.first_name} ${renter.last_name}`],
+      ['Logement', lease.unit_code ? `${lease.unit_code}${lease.property_code ? ` — ${lease.property_code}` : ''}` : '-'],
+      ['Bailleur / mandataire', tenant.company_name],
+    ],
+    detailLabel: 'Détail de l\'encaissement',
+    lines: {
+      columns: [
+        { label: 'Nature', width: 150 },
+        { label: 'Désignation', width: 260 },
+        { label: 'Montant', width: 115, align: 'right', bold: true },
+      ],
+      rows,
+    },
+    total: { label: 'Total reçu', amount: D.fcfa(total), raw: total },
+    wordsPrefix: 'Arrêté le présent reçu à la somme de',
+    note: collection.notes || null,
+    signatureTitle: 'Le bailleur / mandataire',
+    showPaidBadge: true,
+    issuer: issuer ?? null,
+    verificationCode: verificationCode ?? null,
+  });
+}
+
 function streamChargeInvoicePdf(res, { tenant, renter, charge, paid = 0, meter = null }) {
-  const fluide = charge.utility_type === 'soneb' ? 'SONEB (eau)' : 'SBEE (électricité)';
+  const fluide = chargeLabelOf(charge.utility_type, charge.label);
   const measure = charge.utility_type === 'soneb' ? 'm3' : 'kWh';
   const issuedOn = formatDateFr(isoDay(charge.billed_at));
   const amount = Number(charge.amount);
@@ -2482,6 +2548,7 @@ module.exports = {
   buildSubscriptionReceiptBuffer,
   streamChargeReceiptPdf,
   streamChargeInvoicePdf,
+  streamCollectionReceiptPdf,
   streamOwnerPayoutReceiptPdf,
   streamLeaseContractPdf,
   streamOwnerStatementPdf,
