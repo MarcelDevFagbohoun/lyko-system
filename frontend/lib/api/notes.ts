@@ -1,18 +1,56 @@
 import { apiFetch, type Actor } from "@/lib/api/client";
 
 export type NoteEntityType = "renter" | "owner" | "property";
-export type EntityNote = { id: number; body: string; createdAt: string; author: Actor };
+/** La nature d'une note porte sa couleur à l'écran. L'ordre est celui du sélecteur. */
+export const NOTE_CATEGORIES = ["incident", "paiement", "visite", "rappel", "autre"] as const;
+export type NoteCategory = (typeof NOTE_CATEGORIES)[number];
+
+export const NOTE_CATEGORY_LABELS: Record<NoteCategory, string> = {
+  incident: "Incident",
+  paiement: "Paiement",
+  visite: "Visite",
+  rappel: "Rappel",
+  autre: "Autre",
+};
+
+export type EntityNote = {
+  id: number;
+  title: string | null;
+  category: NoteCategory;
+  body: string;
+  createdAt: string;
+  updatedAt: string | null;
+  author: Actor;
+  /** Qui a corrigé la note. `null` tant qu'elle n'a jamais été modifiée. */
+  updatedBy: Actor | null;
+};
+
+export type NoteInput = { title?: string | null; category?: NoteCategory; body: string };
 
 export function listNotes(accessToken: string, entityType: NoteEntityType, entityId: number) {
   return apiFetch<{ notes: EntityNote[] }>(`/api/notes?entityType=${entityType}&entityId=${entityId}`, { accessToken });
 }
-export function addNote(accessToken: string, entityType: NoteEntityType, entityId: number, body: string) {
+export function addNote(accessToken: string, entityType: NoteEntityType, entityId: number, note: NoteInput) {
   return apiFetch<{ notes: EntityNote[] }>("/api/notes", {
     method: "POST",
     accessToken,
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ entityType, entityId, body }),
+    body: JSON.stringify({ entityType, entityId, ...note }),
   });
+}
+
+export function updateNote(accessToken: string, id: number, note: Partial<NoteInput>) {
+  return apiFetch<{ notes: EntityNote[] }>(`/api/notes/${id}`, {
+    method: "PATCH",
+    accessToken,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(note),
+  });
+}
+
+/** Retrait logique : la note quitte le carnet, pas la base. */
+export function deleteNote(accessToken: string, id: number) {
+  return apiFetch<{ notes: EntityNote[] }>(`/api/notes/${id}`, { method: "DELETE", accessToken });
 }
 
 export type NoteSheet = {

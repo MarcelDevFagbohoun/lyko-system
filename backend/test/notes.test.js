@@ -77,17 +77,49 @@ test('fiche de notes : une modification simultanée est refusée sans rien écra
   assert.equal((await sheetPut({ entityType: 'owner', entityId: fx.ownerId, content: 'B', version: 0 })).status, 409);
 });
 
-test('fiche de notes : validation, élément inconnu, bien non géré, et plus de nouveau message pour locataire/propriétaire', async () => {
+test('fiche de notes : validation, élément inconnu, bien non géré', async () => {
   assert.equal((await sheetPut({ entityType: 'property', entityId: fx.propertyId, content: 'x', version: 0 })).status, 400);
   assert.equal((await sheetPut({ entityType: 'renter', entityId: fx.renterId, content: 'x'.repeat(20001), version: 2 })).status, 400);
   assert.equal((await sheetGet('renter', 999999999)).status, 404);
-  const post = await fetch(`${base}/api/notes`, { method: 'POST', headers: hdr(), body: JSON.stringify({ entityType: 'renter', entityId: fx.renterId, body: 'nouveau message' }) });
-  assert.equal(post.status, 400);
 });
 
-test('fiche de notes : les anciennes notes restent lisibles sous la fiche', async () => {
-  await pool.query("INSERT INTO entity_notes (tenant_id, entity_type, entity_id, body, author_id) VALUES (:t, 'renter', :id, 'Ancienne note', :a)", { t: fx.tenantId, id: fx.renterId, a: fx.dgId });
-  const j = await (await sheetGet('renter', fx.renterId)).json();
-  assert.equal(j.legacyNotes.length, 1);
-  assert.equal(j.legacyNotes[0].body, 'Ancienne note');
+// Depuis le 2026-12-09, le locataire a un carnet de notes distinctes : la création lui est de
+// nouveau ouverte. Le propriétaire garde sa fiche unique tant que sa page n'a pas été revue.
+test('carnet : une note se crée pour un locataire, pas pour un propriétaire', async () => {
+  const pour = (entityType, entityId, extra = {}) => fetch(`${base}/api/notes`, {
+    method: 'POST', headers: hdr(),
+    body: JSON.stringify({ entityType, entityId, body: 'nouvelle note', ...extra }),
+  });
+
+  const locataire = await pour('renter', fx.renterId, { title: 'Visite', category: 'visite' });
+  assert.equal(locataire.status, 201);
+  const [note] = (await locataire.json()).notes;
+  assert.equal(note.title, 'Visite');
+  assert.equal(note.category, 'visite');
+
+  const proprietaire = await pour('owner', fx.ownerId);
+  assert.equal(proprietaire.status, 400, 'le propriétaire écrit encore dans sa fiche');
+});
+
+test('carnet : une note se corrige et se retire, et garde sa trace', async () => {
+  const created = await fetch(`${base}/api/notes`, {
+    method: 'POST', headers: hdr(),
+    body: JSON.stringify({ entityType: 'renter', entityId: fx.renterId, body: 'à corriger', category: 'rappel' }),
+  });
+  const [note] = (await created.json()).notes;
+
+  const patched = await fetch(`${base}/api/notes/${note.id}`, {
+    method: 'PATCH', headers: hdr(), body: JSON.stringify({ body: 'corrigée' }),
+  });
+  assert.equal(patched.status, 200);
+  const corrigee = (await patched.json()).notes.find((n) => n.id === note.id);
+  assert.equal(corrigee.body, 'corrigée');
+  assert.ok(corrigee.updatedBy, 'la correction dit qui l’a faite');
+
+  const removed = await fetch(`${base}/api/notes/${note.id}`, { method: 'DELETE', headers: hdr() });
+  assert.equal(removed.status, 200);
+  assert.ok(!(await removed.json()).notes.some((n) => n.id === note.id), 'elle quitte le carnet');
+
+  const [[row]] = await pool.query('SELECT deleted_at FROM entity_notes WHERE id = :id', { id: note.id });
+  assert.ok(row.deleted_at, 'mais pas la base : un litige doit pouvoir la retrouver');
 });

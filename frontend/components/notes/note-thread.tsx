@@ -53,7 +53,7 @@ export function NoteThread({
     setBusy(true);
     setError(null);
     try {
-      setNotes((await addNote(accessToken, entityType, entityId, text.trim())).notes);
+      setNotes((await addNote(accessToken, entityType, entityId, { body: text.trim() })).notes);
       setText("");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Impossible d'enregistrer la note.");

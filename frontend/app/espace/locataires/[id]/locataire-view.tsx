@@ -30,7 +30,7 @@ import { formatFcfa, buildRentReminderMessage } from "@/lib/utils";
 import { RequireAuth } from "@/components/auth/require-auth";
 import { DocumentDownloadStatus } from "@/components/documents/document-download-status";
 import { Attribution } from "@/components/ui/attribution";
-import { NoteSheet } from "@/components/notes/note-sheet";
+import { Notebook } from "@/components/notes/notebook";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -209,6 +209,17 @@ function LocataireContent() {
         </div>
         )}
 
+        {/* Le carnet en tête de fiche (demande utilisateur du 2026-12-09) : ce qu'un collègue doit
+            savoir en reprenant le dossier se lit avant tout le reste. Le rappel des impayés suit
+            immédiatement — il reste au-dessus de la ligne de flottaison sur un écran d'ordinateur. */}
+        <Notebook
+          entityType="renter"
+          entityId={renter.id}
+          accessToken={accessToken}
+          title="Carnet du locataire"
+          readOnly={!canManage}
+        />
+
         {unpaidSummary && unpaidSummary.total > 0 && (
           <Card tone="danger" accent>
             <CardContent className="flex flex-col gap-2 pt-5">
@@ -234,12 +245,6 @@ function LocataireContent() {
             </CardContent>
           </Card>
         )}
-
-        <Card tone="slate" accent>
-          <CardContent className="pt-5">
-            <NoteSheet entityType="renter" entityId={renter.id} accessToken={accessToken} title="Fiche de notes du locataire" />
-          </CardContent>
-        </Card>
 
         {canManage && <PortalLinkCard renter={renter} accessToken={accessToken} onGenerated={load} />}
 

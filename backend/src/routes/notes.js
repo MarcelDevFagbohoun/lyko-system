@@ -1,24 +1,38 @@
 'use strict';
 
-// Fil de notes (messages datés) d'un locataire, propriétaire ou bien. Ouvert à tout employé authentifié
-// (comme l'ancienne note locataire) ; la portée agent est respectée. Une note n'est jamais modifiée.
+// Carnet de notes d'un locataire, d'un propriétaire ou d'un bien : des notes datées, signées et
+// classées par nature. Ouvert à tout employé authentifié (comme l'ancienne note locataire) ; la
+// portée agent est respectée à la lecture comme à l'écriture.
+//
+// Une note se corrige et se retire, mais garde sa trace (`updated_by`, `deleted_at`) : dans un
+// litige, ce qui a été écrit sur un locataire doit pouvoir être retrouvé.
 const { Router } = require('express');
 const { z } = require('zod');
 const { pool } = require('../config/db');
 const { requireAuth } = require('../middleware/auth');
 const { ApiError } = require('../middleware/error');
 const { resolvePropertyScope, assertRenterInScope } = require('../services/scope');
-const { toActor } = require('../utils/actor');
 const noteSheets = require('../services/noteSheets');
+const notes = require('../services/entityNotes');
 
 const router = Router();
 router.use(requireAuth);
 
 const TABLES = { renter: 'renters', owner: 'owners', property: 'properties' };
+const noteFields = {
+  title: z.string().trim().max(notes.MAX_TITLE).optional().nullable(),
+  category: z.enum(notes.CATEGORIES).optional(),
+  body: z.string().trim().min(1, 'Écrivez votre note.').max(notes.MAX_BODY),
+};
 const createSchema = z.object({
   entityType: z.enum(['renter', 'owner', 'property']),
   entityId: z.number().int().positive(),
-  body: z.string().trim().min(1, 'Écrivez votre note.').max(2000),
+  ...noteFields,
+});
+const updateSchema = z.object({
+  title: noteFields.title,
+  category: noteFields.category,
+  body: noteFields.body.optional(),
 });
 
 async function assertEntity(user, type, id) {
@@ -33,24 +47,13 @@ async function assertEntity(user, type, id) {
   }
 }
 
-async function list(tenantId, type, id) {
-  const [rows] = await pool.query(
-    `SELECT n.id, n.body, n.created_at, u.first_name, u.last_name, u.role
-     FROM entity_notes n LEFT JOIN users u ON u.id = n.author_id
-     WHERE n.tenant_id = :tenantId AND n.entity_type = :type AND n.entity_id = :id
-     ORDER BY n.created_at DESC, n.id DESC LIMIT 200`,
-    { tenantId, type, id },
-  );
-  return rows.map((r) => ({ id: r.id, body: r.body, createdAt: r.created_at, author: toActor(r.first_name, r.last_name, r.role) }));
-}
-
 router.get('/', async (req, res, next) => {
   try {
     const type = String(req.query.entityType);
     const id = Number(req.query.entityId);
     if (!TABLES[type] || !Number.isInteger(id)) throw new ApiError(400, 'Paramètres invalides');
     await assertEntity(req.user, type, id);
-    res.json({ notes: await list(req.user.tenantId, type, id) });
+    res.json({ notes: await notes.list(req.user.tenantId, type, id) });
   } catch (err) { next(err); }
 });
 
@@ -73,7 +76,7 @@ router.get('/sheet', async (req, res, next) => {
     await assertEntity(req.user, entityType, entityId);
     const [sheet, legacyNotes] = await Promise.all([
       noteSheets.getSheet(req.user.tenantId, entityType, entityId),
-      list(req.user.tenantId, entityType, entityId),
+      notes.list(req.user.tenantId, entityType, entityId),
     ]);
     res.json({ sheet, legacyNotes });
   } catch (err) { next(err); }
@@ -94,14 +97,39 @@ router.post('/', async (req, res, next) => {
   try {
     const parsed = createSchema.safeParse(req.body);
     if (!parsed.success) throw new ApiError(400, 'Formulaire invalide', parsed.error.flatten().fieldErrors);
-    const { entityType, entityId, body } = parsed.data;
-    if (SHEET_TYPES.includes(entityType)) throw new ApiError(400, 'Pour un locataire ou un propriétaire, écrivez dans la fiche de notes.');
+    const { entityType, entityId, ...note } = parsed.data;
+    // Le propriétaire garde sa fiche unique : l'utilisateur a demandé de ne pas toucher à sa page
+    // pour l'instant (2026-12-09). Le locataire, lui, écrit désormais dans son carnet.
+    if (entityType === 'owner') throw new ApiError(400, 'Pour un propriétaire, écrivez dans la fiche de notes.');
     await assertEntity(req.user, entityType, entityId);
-    await pool.query(
-      'INSERT INTO entity_notes (tenant_id, entity_type, entity_id, body, author_id) VALUES (:t, :type, :id, :body, :by)',
-      { t: req.user.tenantId, type: entityType, id: entityId, body, by: req.user.id },
-    );
-    res.status(201).json({ notes: await list(req.user.tenantId, entityType, entityId) });
+    res.status(201).json({ notes: await notes.create(req.user.tenantId, req.user.id, entityType, entityId, note) });
+  } catch (err) { next(err); }
+});
+
+// PATCH /api/notes/:id — corriger une note. Le périmètre est revérifié sur la fiche à laquelle elle
+// appartient : sans cela, un agent pourrait corriger la note d'un locataire hors de son portefeuille
+// en devinant un identifiant.
+router.patch('/:id', async (req, res, next) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) throw new ApiError(400, 'Identifiant invalide');
+    const parsed = updateSchema.safeParse(req.body);
+    if (!parsed.success) throw new ApiError(400, 'Formulaire invalide', parsed.error.flatten().fieldErrors);
+    const current = await notes.getOne(req.user.tenantId, id);
+    await assertEntity(req.user, current.entityType, current.entityId);
+    res.json({ notes: await notes.update(req.user.tenantId, req.user.id, id, parsed.data) });
+  } catch (err) { next(err); }
+});
+
+// DELETE /api/notes/:id — retirer une note du carnet. Retrait logique : elle quitte l'écran, pas la
+// base.
+router.delete('/:id', async (req, res, next) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) throw new ApiError(400, 'Identifiant invalide');
+    const current = await notes.getOne(req.user.tenantId, id);
+    await assertEntity(req.user, current.entityType, current.entityId);
+    res.json({ notes: await notes.remove(req.user.tenantId, req.user.id, id) });
   } catch (err) { next(err); }
 });
 
