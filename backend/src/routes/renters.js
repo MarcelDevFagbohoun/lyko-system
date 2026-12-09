@@ -12,6 +12,7 @@ const {
 const { UNIT_DESIGNATIONS, PROPERTY_TYPES } = require('../constants/properties');
 const { computeArrears, computeRentOwed, buildRentStrip, paymentPeriodKey } = require('../services/rentTracking');
 const { getUnpaidChargesForLease } = require('../services/utilityCharges');
+const { getUnpaidLateFeesForLease } = require('../services/leasePayments');
 const { toPublicInspectionReport, toPublicMoveOutReport } = require('../services/inspection');
 const { toActor } = require('../utils/actor');
 const { resolvePropertyScope, assertRenterInScope } = require('../services/scope');
@@ -285,6 +286,12 @@ router.get('/:id', canRead, async (req, res, next) => {
     const unpaidCharges = activeLeaseRow
       ? await getUnpaidChargesForLease(req.user.tenantId, activeLeaseRow.id)
       : { unpaidCount: 0, totalDue: 0 };
+    // Pénalités de retard non soldées (audit du 2026-12-09) : elles manquaient au total, alors que
+    // la fiche comptait déjà le loyer, les charges et la dette d'entrée. Le locataire voyait donc
+    // moins que ce que la caisse lui présentait à payer — un écart de plus pour le guichetier.
+    const lateFeesRemaining = activeLeaseRow
+      ? await getUnpaidLateFeesForLease(req.user.tenantId, activeLeaseRow.id)
+      : 0;
 
     const leases = detail.leaseRows.map((row) => {
       const lease = toPublicLease(row);
@@ -359,7 +366,10 @@ router.get('/:id', canRead, async (req, res, next) => {
         openingDebtRemaining,
         chargesCount: unpaidCharges.unpaidCount,
         chargesTotal: unpaidCharges.totalDue,
-        total: rentOwed + openingDebtRemaining + unpaidCharges.totalDue,
+        lateFeesRemaining,
+        // Ce total doit valoir EXACTEMENT ce que la caisse propose d'encaisser (`leaseCollection`) :
+        // deux écrans qui chiffrent la même dette ne doivent pas répondre deux choses.
+        total: rentOwed + openingDebtRemaining + unpaidCharges.totalDue + lateFeesRemaining,
       };
     }
 

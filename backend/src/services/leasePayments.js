@@ -770,7 +770,30 @@ async function createRentPaymentLink(tenantId, userId, leaseId, scopeAgentId, re
   return { token, amount, linkId: result.insertId };
 }
 
+
+/**
+ * Pénalités de retard non soldées d'un bail, en FCFA (0 s'il n'y en a aucune).
+ *
+ * Pendant du `getUnpaidChargesForLease` des charges : la fiche du locataire additionne les deux
+ * pour annoncer ce qu'il doit. Les pénalités y manquaient jusqu'à l'audit du 2026-12-09, si bien
+ * que le total de la fiche était inférieur à ce que la caisse proposait d'encaisser.
+ */
+async function getUnpaidLateFeesForLease(tenantId, leaseId) {
+  const [[row]] = await pool.query(
+    `SELECT COALESCE(SUM(f.amount), 0) AS applied,
+            COALESCE((SELECT SUM(fp.amount)
+                        FROM late_fee_payments fp
+                        JOIN late_fees f2 ON f2.id = fp.late_fee_id
+                       WHERE f2.lease_id = :leaseId AND f2.tenant_id = :tenantId), 0) AS paid
+       FROM late_fees f
+      WHERE f.lease_id = :leaseId AND f.tenant_id = :tenantId`,
+    { tenantId, leaseId },
+  );
+  return Math.max(0, Math.round(Number(row.applied) - Number(row.paid)));
+}
+
 module.exports = {
+  getUnpaidLateFeesForLease,
   endLease,
   createRentPaymentLink,
   listLeasePayments,

@@ -136,7 +136,7 @@ function RelancesContent() {
               <tr>
                 <TableHead>Locataire</TableHead>
                 <TableHead>Bien / unité</TableHead>
-                <TableHead className="text-right">Montant dû</TableHead>
+                <TableHead className="text-right">Arriéré de loyer</TableHead>
                 <TableHead>Retard</TableHead>
                 <TableHead>Échéance</TableHead>
                 <TableHead>Dernière relance</TableHead>
@@ -184,7 +184,7 @@ function RelancesContent() {
                   <TableHead>Locataire</TableHead>
                   <TableHead>Bien / unité</TableHead>
                   <TableHead>Fluide</TableHead>
-                  <TableHead className="text-right">Montant dû</TableHead>
+                  <TableHead className="text-right">Charges dues</TableHead>
                   <TableHead>Retard</TableHead>
                   <TableHead>Dernière relance</TableHead>
                   <TableHead className="text-right">Action</TableHead>

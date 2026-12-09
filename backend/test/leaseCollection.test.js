@@ -10,6 +10,7 @@ const assert = require('node:assert/strict');
 const { pool, closePool } = require('../src/config/db');
 const collection = require('../src/services/leaseCollection');
 const leasePayments = require('../src/services/leasePayments');
+const utilityCharges = require('../src/services/utilityCharges');
 const { createBareFixture, teardown } = require('./gl/fixtures');
 
 let fx;
@@ -359,4 +360,31 @@ test('sans précision, la ligne prend le moyen de l’encaissement', async () =>
     paymentMethod: 'cheque',
   });
   assert.equal(res.recorded[0].paymentMethod, 'cheque');
+});
+
+test('le total « Impayés » de la fiche vaut exactement ce que la caisse propose', async () => {
+  // Audit du 2026-12-09 : la fiche comptait le loyer, les charges et la dette, mais PAS les
+  // pénalités — le locataire voyait moins que ce qu'on lui présentait à payer. Ce test verrouille
+  // l'égalité entre les deux écrans.
+  await makeCharge(13000);
+  await leasePayments.createLateFee(fx.tenantId, fx.dgId, fx.leaseId, null, {
+    amount: 6000, reason: 'Retard', appliedAt: today,
+  });
+
+  const vue = await due();
+  const caisse = vue.lines.reduce((sum, l) => sum + l.remaining, 0);
+
+  const charges = await utilityCharges.getUnpaidChargesForLease(fx.tenantId, fx.leaseId);
+  const penalites = await leasePayments.getUnpaidLateFeesForLease(fx.tenantId, fx.leaseId);
+  const [[lease]] = await pool.query(
+    `SELECT opening_debt_amount - COALESCE((
+        SELECT SUM(p.amount) FROM lease_opening_debt_payments p WHERE p.lease_id = l.id), 0) AS dette
+       FROM leases l WHERE l.id = :l`, { l: fx.leaseId },
+  );
+  const loyer = vue.lines.find((l) => l.kind === 'loyer')?.remaining ?? 0;
+  const fiche = loyer + Math.max(0, Number(lease.dette) || 0) + charges.totalDue + penalites;
+
+  assert.equal(penalites, 6000);
+  assert.equal(charges.totalDue, 13000);
+  assert.equal(fiche, caisse, 'la fiche et la caisse doivent chiffrer la même dette');
 });

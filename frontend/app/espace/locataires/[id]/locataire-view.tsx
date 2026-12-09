@@ -245,6 +245,9 @@ function LocataireContent() {
                     Charges SONEB/SBEE ({unpaidSummary.chargesCount}) : <strong className="text-ink">{formatFcfa(unpaidSummary.chargesTotal)}</strong>
                   </span>
                 )}
+                {unpaidSummary.lateFeesRemaining > 0 && (
+                  <span>Pénalités de retard : <strong className="text-ink">{formatFcfa(unpaidSummary.lateFeesRemaining)}</strong></span>
+                )}
               </div>
             </CardContent>
           </Card>

@@ -74,7 +74,7 @@ function buildItems(tasks: MyTasks | null, closing: ClosingOverview | null, isDg
         severity: "urgent",
         icon: AlertTriangle,
         title: `${late.length} ${plural(late.length, "locataire est", "locataires sont")} en retard de loyer`,
-        detail: `${formatFcfa(total)} à récupérer. Une relance WhatsApp se prépare en un clic.`,
+        detail: `${formatFcfa(total)} d'arriéré de loyer à récupérer (charges non comprises). Une relance WhatsApp se prépare en un clic.`,
         cta: "Relancer",
         href: "/espace/relances",
       });

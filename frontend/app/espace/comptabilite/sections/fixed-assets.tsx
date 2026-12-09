@@ -187,7 +187,10 @@ export function FixedAssetForm({
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex items-center justify-between">
+      {/* Le libellé du bouton ne peut pas se couper (`whitespace-nowrap`) : sur un téléphone de
+          390 px il dépassait la page de 8 px. Les deux éléments passent donc l'un sous l'autre
+          tant que la place manque. */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="font-label-sm uppercase tracking-wider text-ink-muted">Nouvelle immobilisation</span>
         <Button variant="info" size="sm" onClick={() => setOpen((v) => !v)}>
           <Plus size={14} />

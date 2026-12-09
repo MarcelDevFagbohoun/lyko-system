@@ -407,7 +407,7 @@ function LocatairesTab({ b }: { b: MonthBilan }) {
                 <Th right>Jours de retard</Th>
                 <Th right>Dette initiale</Th>
                 <Th right>Pénalités</Th>
-                <Th right>Total dû</Th>
+                <Th right>Total arriéré</Th>
               </tr>
             </thead>
             <tbody>

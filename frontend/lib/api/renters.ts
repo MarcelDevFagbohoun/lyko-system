@@ -398,6 +398,8 @@ export function listRenters(accessToken: string) {
 export type UnpaidSummary = {
   rentOwed: number;
   openingDebtRemaining: number;
+  /** Pénalités de retard non soldées — comptées dans `total` depuis l'audit du 2026-12-09. */
+  lateFeesRemaining: number;
   chargesCount: number;
   chargesTotal: number;
   total: number;

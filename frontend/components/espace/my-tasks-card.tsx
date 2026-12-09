@@ -137,7 +137,7 @@ export function MyTasksCard() {
 
           {tasks.agent && (
             <>
-              <CategoryCard icon={<AlertTriangle size={14} />} title="Locataires en retard" tone="danger" count={tasks.agent.lateRenters.length} href="/espace/relances">
+              <CategoryCard icon={<AlertTriangle size={14} />} title="Locataires en retard de loyer" tone="danger" count={tasks.agent.lateRenters.length} href="/espace/relances">
                 {tasks.agent.lateRenters.slice(0, 4).map((r) => (
                   <Row
                     key={r.leaseId}

@@ -229,11 +229,12 @@ function ComptabiliteContent() {
                 <span className="flex h-7 w-7 items-center justify-center rounded-full bg-danger text-white">
                   <AlertTriangle size={14} />
                 </span>
-                <CardTitle>Impayés locataires (en cours)</CardTitle>
+                <CardTitle>Arriérés de loyer (en cours)</CardTitle>
               </div>
               <CardDescription>
-                Estimation calculée à partir des jours de retard, du nombre de mois dus et du loyer. Additionnée
-                automatiquement, rien n&apos;est saisi manuellement.
+                Loyers en retard, dettes d&apos;entrée et pénalités, calculés automatiquement — rien n&apos;est
+                saisi à la main. Les charges SONEB/SBEE impayées ne sont PAS comptées ici : elles se relancent
+                à part, et figurent sur la fiche de chaque locataire.
               </CardDescription>
             </CardHeader>
             <CardContent className="flex flex-col gap-2">
