@@ -123,3 +123,41 @@ test('carnet : une note se corrige et se retire, et garde sa trace', async () =>
   const [[row]] = await pool.query('SELECT deleted_at FROM entity_notes WHERE id = :id', { id: note.id });
   assert.ok(row.deleted_at, 'mais pas la base : un litige doit pouvoir la retrouver');
 });
+
+test('le carnet suit la permission de la fiche qu’il accompagne', async () => {
+  // Demande utilisateur (2026-12-10) : le carnet porte les incidents, les relances et les rapports
+  // de visite d'un locataire. Il était ouvert à tout employé connecté, alors que la fiche exige
+  // `locataires` — un employé sans ce droit lisait et écrivait ce qu'il ne pouvait pas consulter.
+  const [u] = await pool.query(
+    `INSERT INTO users (tenant_id, role, first_name, last_name, phone, password_hash)
+     VALUES (:t, 'agent', 'Agent', 'SansDroit', :p, 'x')`,
+    { t: fx.tenantId, p: `07${Math.floor(Math.random() * 100000000)}` },
+  );
+  const agentId = u.insertId;
+  const agentHdr = () => ({
+    Authorization: `Bearer ${signAccessToken({ sub: agentId, tenantId: fx.tenantId, role: 'agent' })}`,
+    'Content-Type': 'application/json',
+  });
+
+  // Sans permission : ni lecture ni écriture. 404 et non 403 — dire « interdit » révélerait que la
+  // fiche existe.
+  const lecture = await fetch(`${base}/api/notes?entityType=renter&entityId=${fx.renterId}`, { headers: agentHdr() });
+  assert.equal(lecture.status, 404);
+  const ecriture = await fetch(`${base}/api/notes`, {
+    method: 'POST', headers: agentHdr(),
+    body: JSON.stringify({ entityType: 'renter', entityId: fx.renterId, body: 'Ne doit pas passer' }),
+  });
+  assert.equal(ecriture.status, 404);
+
+  // Avec la permission de la fiche, le carnet s'ouvre.
+  await pool.query(
+    "INSERT INTO user_permissions (user_id, permission_key) VALUES (:id, 'locataires')",
+    { id: agentId },
+  );
+  const apres = await fetch(`${base}/api/notes?entityType=renter&entityId=${fx.renterId}`, { headers: agentHdr() });
+  assert.equal(apres.status, 200);
+
+  // Mais le droit sur les locataires n'ouvre pas le carnet d'un propriétaire.
+  const proprio = await fetch(`${base}/api/notes?entityType=owner&entityId=${fx.ownerId}`, { headers: agentHdr() });
+  assert.equal(proprio.status, 404);
+});

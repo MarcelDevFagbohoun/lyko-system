@@ -216,13 +216,16 @@ function LocataireContent() {
         {/* Le carnet en tête de fiche (demande utilisateur du 2026-12-09) : ce qu'un collègue doit
             savoir en reprenant le dossier se lit avant tout le reste. Le rappel des impayés suit
             immédiatement — il reste au-dessus de la ligne de flottaison sur un écran d'ordinateur. */}
-        <Notebook
-          entityType="renter"
-          entityId={renter.id}
-          accessToken={accessToken}
-          title="Carnet du locataire"
-          readOnly={!canManage}
-        />
+        {/* Le carnet suit la permission de la fiche : sans « Locataires », il n'apparaît pas du
+            tout — le serveur le refuse aussi, l'écran ne fait que ne pas le promettre. */}
+        {canManage && (
+          <Notebook
+            entityType="renter"
+            entityId={renter.id}
+            accessToken={accessToken}
+            title="Carnet du locataire"
+          />
+        )}
 
         {unpaidSummary && unpaidSummary.total > 0 && (
           <Card tone="danger" accent>

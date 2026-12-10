@@ -71,14 +71,12 @@ export function Notebook({
   accessToken,
   title = "Carnet",
   description,
-  readOnly = false,
 }: {
   entityType: NoteEntityType;
   entityId: number;
   accessToken: string | null;
   title?: string;
   description?: string;
-  readOnly?: boolean;
 }) {
   const toast = useToast();
   const [notes, setNotes] = React.useState<EntityNote[] | null>(null);
@@ -127,7 +125,7 @@ export function Notebook({
               {description ?? "Chaque action, visite, relance ou incident, daté et signé. La couleur dit la nature."}
             </CardDescription>
           </div>
-          {!readOnly && !adding && !editing && (
+          {!adding && !editing && (
             <Button onClick={() => setAdding(true)}>
               <Plus size={16} /> Nouvelle note
             </Button>
@@ -214,7 +212,7 @@ export function Notebook({
                     {note.updatedAt && ` · corrigée${note.updatedBy?.name ? ` par ${note.updatedBy.name}` : ""}`}
                   </p>
                 </div>
-                {!readOnly && (
+                {(
                   <div className="flex shrink-0 gap-1">
                     <button
                       type="button"

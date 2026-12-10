@@ -1,8 +1,15 @@
 'use strict';
 
 // Carnet de notes d'un locataire, d'un propriétaire ou d'un bien : des notes datées, signées et
-// classées par nature. Ouvert à tout employé authentifié (comme l'ancienne note locataire) ; la
-// portée agent est respectée à la lecture comme à l'écriture.
+// classées par nature.
+//
+// Le carnet suit la permission de la fiche qu'il accompagne (demande utilisateur, 2026-12-10). Il
+// était jusqu'ici ouvert à tout employé authentifié, par héritage de l'ancienne note libre — alors
+// qu'il porte désormais les incidents, les relances et les rapports de visite d'un locataire. La
+// fiche exigeait `locataires`, son carnet rien : l'écart n'avait pas lieu d'être.
+//
+// La portée agent reste vérifiée en plus, à la lecture comme à l'écriture : avoir le droit sur le
+// module ne donne pas accès aux biens d'un collègue.
 //
 // Une note se corrige et se retire, mais garde sa trace (`updated_by`, `deleted_at`) : dans un
 // litige, ce qui a été écrit sur un locataire doit pouvoir être retrouvé.
@@ -12,6 +19,7 @@ const { pool } = require('../config/db');
 const { requireAuth } = require('../middleware/auth');
 const { ApiError } = require('../middleware/error');
 const { resolvePropertyScope, assertRenterInScope } = require('../services/scope');
+const { hasAnyPermission } = require('../services/permissions');
 const noteSheets = require('../services/noteSheets');
 const notes = require('../services/entityNotes');
 
@@ -35,7 +43,21 @@ const updateSchema = z.object({
   body: noteFields.body.optional(),
 });
 
+/**
+ * La permission exigée par le carnet de chaque nature de fiche — la même que la fiche elle-même.
+ * Un bien se gère avec l'un ou l'autre des deux droits, comme son propre routeur l'exige.
+ */
+const ENTITY_PERMISSIONS = {
+  renter: ['locataires'],
+  owner: ['proprietaires'],
+  property: ['locataires', 'proprietaires'],
+};
+
 async function assertEntity(user, type, id) {
+  if (!await hasAnyPermission(user, ...ENTITY_PERMISSIONS[type])) {
+    // 404 et non 403 : répondre « interdit » révélerait que la fiche existe.
+    throw new ApiError(404, 'Élément introuvable');
+  }
   const [rows] = await pool.query(`SELECT * FROM ${TABLES[type]} WHERE id = :id AND tenant_id = :t LIMIT 1`, { id, t: user.tenantId });
   if (!rows[0]) throw new ApiError(404, 'Élément introuvable');
   const scopeAgentId = await resolvePropertyScope(user);
