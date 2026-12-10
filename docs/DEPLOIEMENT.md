@@ -27,6 +27,17 @@ Depuis Cotonou, compter 100 à 150 ms d'aller-retour — imperceptible pour de l
 > part, les 4 Go sont dépassés, et le noyau tue le build sans explication claire. C'est le swap
 > qui sert de filet — LWS le fournit déjà, l'étape suivante ne fait que le vérifier.
 
+> **Ce VPS est un conteneur LXC, pas une machine virtuelle.** Vérifié le 2026-12-10 sur le VPS S
+> livré : `systemd-detect-virt` répond `lxc`, `/dev/shm` est dimensionné sur la RAM de la machine
+> hôte (111 Go) et `/proc/sys` est en lecture seule. Trois conséquences :
+>
+> - **Docker fonctionne** — testé, `docker run hello-world` passe. LWS autorise l'imbrication, ce
+>   qui n'est pas acquis chez tous les hébergeurs de conteneurs. C'est le point qui décide de
+>   toute la procédure, donc à retester si le VPS est réinstallé ou changé d'offre.
+> - **`sysctl` est refusé** (`Read-only file system`). Le réglage `vm.swappiness` ci-dessous
+>   échouera ; sans effet sur le déploiement, le swap de LWS reste actif.
+> - **4 Go de swap sont fournis d'origine**, sans rien avoir à faire.
+
 ### Avant tout : repartir d'un système nu
 
 Un VPS livré avec un panneau préinstallé (Plesk, cPanel, ISPConfig) **ne convient pas** : ces
