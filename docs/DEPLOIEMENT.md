@@ -12,14 +12,103 @@ Volumes : db_data · uploads · caddy_data · caddy_config
 
 ---
 
+## 0. Commander et préparer le VPS (OVHcloud)
+
+Hébergeur retenu le 2026-12-10 : **OVHcloud, gamme VPS-2** — 4 vCore, 8 Go de RAM, 75 Go NVMe,
+7,21 € HT/mois, sans engagement. Comparé à cinq autres offres : c'est la seule, avec Contabo, qui
+ne demande ni paiement d'avance ni engagement, et le support répond en français.
+
+À la commande :
+
+| Choix | Valeur | Pourquoi |
+|---|---|---|
+| Distribution | **Debian 12** (ou Ubuntu 24.04 LTS) | Docker y est pris en charge officiellement. Ne pas prendre d'image avec panneau préinstallé (Plesk, cPanel) : elle occupe les ports 80/443 dont Caddy a besoin. |
+| Datacenter | **Europe** | Depuis Cotonou, compter 100 à 150 ms d'aller-retour. Imperceptible pour de la saisie. |
+| Options | aucune | Pas de sauvegarde OVH : la nôtre part **hors du serveur** (§4), ce qu'un snapshot sur place ne fait pas. |
+
+### Première connexion
+
+OVHcloud ne livre **pas** d'accès root. L'e-mail de livraison donne l'IP et un lien sécurisé vers un
+mot de passe temporaire ; l'utilisateur est **`debian`** sur Debian, `ubuntu` sur Ubuntu. Le mot de
+passe doit être changé dès la première connexion — la session se ferme ensuite, il faut se
+reconnecter.
+
+```bash
+ssh debian@<IP_DU_VPS>          # mot de passe temporaire, puis nouveau mot de passe
+sudo apt update && sudo apt upgrade -y
+```
+
+La connexion root en SSH est désactivée par défaut, et **on la laisse ainsi** : tout passe par
+`sudo`.
+
+### Sécuriser avant d'installer quoi que ce soit
+
+Un VPS exposé sur Internet est balayé par des robots dans l'heure qui suit sa livraison. Ces quatre
+étapes se font **avant** de déployer l'application.
+
+```bash
+# 1. Clé SSH depuis votre poste (à faire sur VOTRE machine, pas sur le VPS)
+ssh-copy-id debian@<IP_DU_VPS>
+
+# 2. Couper l'authentification par mot de passe — vérifiez d'abord que la clé fonctionne,
+#    sinon vous vous enfermez dehors.
+sudo sed -i 's/^#\?PasswordAuthentication .*/PasswordAuthentication no/' /etc/ssh/sshd_config
+sudo systemctl restart ssh
+
+# 3. Pare-feu : seuls SSH, HTTP et HTTPS entrent.
+sudo apt install -y ufw
+sudo ufw allow OpenSSH && sudo ufw allow 80/tcp && sudo ufw allow 443/tcp
+sudo ufw enable
+
+# 4. Bannir les acharnés, et appliquer les correctifs de sécurité tout seul.
+sudo apt install -y fail2ban unattended-upgrades
+sudo systemctl enable --now fail2ban
+```
+
+> Le port SSH peut aussi être déplacé (OVHcloud suggère un numéro entre 49152 et 65535). Ça réduit
+> le bruit dans les journaux, pas le risque réel : la clé SSH et fail2ban font le vrai travail.
+> Si vous le déplacez, **ouvrez le nouveau port dans UFW avant** de redémarrer le service.
+
+### Docker
+
+```bash
+curl -fsSL https://get.docker.com | sudo sh
+sudo usermod -aG docker debian        # se déconnecter/reconnecter pour que ça prenne effet
+docker compose version                # doit afficher ≥ 2.20
+```
+
+> Appartenir au groupe `docker` équivaut à être root sur la machine : qui peut lancer un conteneur
+> peut monter le disque entier. C'est l'usage courant et on le garde, mais ça veut dire que la clé
+> SSH de ce compte protège tout le serveur. Elle n'a rien à faire sur une machine partagée.
+
+### Le disque : 75 Go, à surveiller
+
+C'est la seule contrainte réelle de cette gamme. Trois choses grossissent : `db_data` (lentement),
+`uploads` (les photos d'états des lieux, vite) et `backups` (vite aussi si rien ne les évacue).
+
+```bash
+df -h /                                        # occupation générale
+docker system df                               # ce que Docker occupe
+du -sh /var/lib/docker/volumes/*               # quel volume grossit
+```
+
+Quand on approche des 60 Go : vérifier d'abord que `backup-db.sh` envoie bien **hors du serveur**
+(§4) et purger les archives locales, puis `docker system prune -af` pour les images mortes. Le
+disque d'un VPS OVHcloud s'agrandit en changeant de gamme, pas à chaud — mieux vaut ne pas y arriver
+un vendredi soir.
+
+---
+
 ## 1. Prérequis sur le VPS
 
-- Docker Engine + plugin Compose v2 (`docker compose version` ≥ 2.20).
+- Docker Engine + plugin Compose v2 (`docker compose version` ≥ 2.20) — voir §0.
 - Deux enregistrements DNS **A** (et **AAAA** si IPv6) pointant sur l'IP du VPS :
   - `app.mondomaine.tld`
   - `api.mondomaine.tld`
 - Ports **80** et **443** ouverts (Let's Encrypt valide via HTTP-01 sur le 80).
-- ~2 Go RAM (MySQL + 2 process Node). Disque : prévoir la croissance de `db_data` + `uploads` + `backups`.
+- ~2 Go RAM (MySQL + 2 process Node) — le VPS-2 en offre 8, dont le `next build` a besoin au
+  moment de la construction de l'image. Disque : prévoir la croissance de `db_data` + `uploads` +
+  `backups` (§0).
 
 ## 2. Première installation
 
@@ -145,8 +234,8 @@ base disparaît avec lui (panne, piratage, erreur de manipulation).
 3. **Planifier** sur l'hôte :
 
 ```cron
-30 2 * * *  cd /opt/africa-immo && ./deploy/backup-db.sh >> /var/log/africa-immo-backup.log 2>&1
-0 4 * * 0   cd /opt/africa-immo && ./deploy/restore-test.sh >> /var/log/africa-immo-restore-test.log 2>&1
+30 2 * * *  cd /opt/lyko-system && ./deploy/backup-db.sh >> /var/log/africa-immo-backup.log 2>&1
+0 4 * * 0   cd /opt/lyko-system && ./deploy/restore-test.sh >> /var/log/africa-immo-restore-test.log 2>&1
 ```
 
 Sans `BACKUP_PASSPHRASE`, la sauvegarde reste locale et en clair (comportement d'origine) ;

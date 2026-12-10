@@ -11,7 +11,7 @@
 #
 # À planifier sur l'hôte (cron), ex. tous les jours à 2h30 :
 #
-#   30 2 * * *  cd /opt/africa-immo && ./deploy/backup-db.sh >> /var/log/africa-immo-backup.log 2>&1
+#   30 2 * * *  cd /opt/lyko-system && ./deploy/backup-db.sh >> /var/log/africa-immo-backup.log 2>&1
 #
 # Variables (dans le `.env` à la racine, voir `.env.prod.example`) :
 #   BACKUP_PASSPHRASE              phrase secrète de chiffrement — OBLIGATOIRE dès que

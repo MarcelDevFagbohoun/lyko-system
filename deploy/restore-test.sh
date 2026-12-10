@@ -11,7 +11,7 @@
 #
 # À planifier chaque semaine, après la sauvegarde de la nuit (ex. dimanche 4h) :
 #
-#   0 4 * * 0  cd /opt/africa-immo && ./deploy/restore-test.sh >> /var/log/africa-immo-restore-test.log 2>&1
+#   0 4 * * 0  cd /opt/lyko-system && ./deploy/restore-test.sh >> /var/log/africa-immo-restore-test.log 2>&1
 #
 # Code de sortie non nul = la sauvegarde testée n'est PAS fiable.
 set -euo pipefail
