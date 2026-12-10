@@ -45,15 +45,17 @@ export function EmployeeHome() {
   const dateLabel = now?.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
 
   const actions: Action[] = [
-    // Locataires/Propriétaires : annuaire (nom/téléphone/patrimoine) ouvert à tout employé connecté,
-    // même sans permission dédiée — seul le détail financier de la fiche reste restreint côté serveur
-    // (voir `routes/renters.js`/`routes/owners.js` `canRead`). Toujours visibles, comme dans le menu
-    // latéral (`espace-sidebar.tsx`) — avant ce correctif (audit du 2026-10-23), ces deux tuiles étaient
-    // gatées par permission alors que la page elle-même était déjà ouverte à tous : un employé pouvait
-    // y arriver par le menu mais pas depuis l'accueil, incohérence sans raison de sécurité réelle.
+    // L'annuaire des LOCATAIRES — nom, téléphone, statut du bail — reste ouvert à tout employé
+    // connecté, décision confirmée le 2026-12-10 : le détail financier de la fiche, lui, est
+    // restreint côté serveur (`routes/renters.js` `canRead`).
+    //
+    // Celui des PROPRIÉTAIRES ne l'est plus : sa liste affiche les loyers mensuels de chaque
+    // bailleur, ce qui dépasse l'annuaire qu'on voulait partager. La tuile suit donc la même règle
+    // que le menu latéral (`espace-sidebar.tsx`) — montrées toutes deux, ou aucune, pour qu'un
+    // employé ne tombe pas sur un raccourci vers une page absente de son menu.
     { href: "/espace/locataires", label: "Locataires", description: "Fiches, paiements et quittances", icon: Users, cadre: "patrimoine", show: true },
     { href: "/espace/biens", label: "Nos biens", description: "Immeubles, unités et occupation", icon: Building2, cadre: "patrimoine", show: has("locataires") || has("proprietaires") },
-    { href: "/espace/proprietaires", label: "Propriétaires", description: "Comptes et reversements", icon: Landmark, cadre: "patrimoine", show: true },
+    { href: "/espace/proprietaires", label: "Propriétaires", description: "Comptes et reversements", icon: Landmark, cadre: "patrimoine", show: has("proprietaires") },
     { href: "/espace/biens-a-vendre", label: "Biens à vendre", description: "Catalogue des biens en vente", icon: Tag, cadre: "patrimoine", show: has("biens_a_vendre") },
     { href: "/espace/plaintes", label: "Plaintes", description: "Suivre et traiter les réclamations", icon: MessageSquareWarning, cadre: "operations", show: has("plaintes") },
     // `charges` manquait ici (audit du 2026-10-23) : un employé charges-only pouvait ouvrir

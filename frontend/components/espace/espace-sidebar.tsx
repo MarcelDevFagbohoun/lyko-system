@@ -139,10 +139,12 @@ export function EspaceSidebar() {
       cadre: "patrimoine",
       items: [
         (canLocataires || canProprietaires) && { href: "/espace/biens", label: "Nos biens", icon: Building2 },
-        // Annuaire ouvert à tout employé connecté (voir le commentaire de `EmployeeHome` et
-        // `routes/owners.js`/`routes/renters.js` `canRead`) — volontairement pas de condition ici,
-        // contrairement aux autres liens de ce menu.
-        { href: "/espace/proprietaires", label: "Propriétaires", icon: Landmark },
+        // L'annuaire des propriétaires reste ouvert côté serveur (`routes/owners.js` `canRead`),
+        // mais il n'est plus ANNONCÉ à qui n'a pas le droit : la liste affiche les loyers mensuels
+        // de chaque bailleur, ce qui dépasse l'annuaire — nom et téléphone — qu'on voulait partager
+        // (décision du 2026-12-10). Un agent atteint toujours un propriétaire depuis la fiche du
+        // bien, là où ça lui sert.
+        canProprietaires && { href: "/espace/proprietaires", label: "Propriétaires", icon: Landmark },
         { href: "/espace/locataires", label: "Locataires", icon: Users },
         canInspections && {
           href: "/espace/etats-des-lieux",
