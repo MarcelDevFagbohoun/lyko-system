@@ -24,8 +24,8 @@ Depuis Cotonou, compter 100 à 150 ms d'aller-retour — imperceptible pour de l
 >
 > Sur un serveur fraîchement installé, où rien d'autre ne tourne, ça passe — il reste environ
 > 700 Mo de marge. Le problème vient **aux mises à jour** (§3) : MySQL tourne déjà et occupe sa
-> part, les 4 Go sont dépassés, et le noyau tue le build sans explication claire. D'où le swap de
-> l'étape suivante, à poser une fois pour toutes dès maintenant.
+> part, les 4 Go sont dépassés, et le noyau tue le build sans explication claire. C'est le swap
+> qui sert de filet — LWS le fournit déjà, l'étape suivante ne fait que le vérifier.
 
 ### Avant tout : repartir d'un système nu
 
@@ -110,22 +110,32 @@ systemctl enable --now fail2ban
 > Travailler en root au quotidien n'est pas idéal, mais la clé SSH est ici la seule porte d'entrée :
 > la protéger sur votre poste protège le serveur. Elle n'a rien à faire sur une machine partagée.
 
-### Le swap, avant Docker
+### Le swap : vérifier avant de créer
 
-4 Go de RAM sans swap, c'est une machine qui tue un process au lieu de ralentir. On lui donne
-4 Go de réserve sur disque — le disque fait 100 Go, la place ne manque pas.
+4 Go de RAM sans swap, c'est une machine qui tue un process au lieu de ralentir. Mais **LWS en
+fournit déjà** : constaté le 2026-12-10 sur un VPS S fraîchement livré, 4 Go de swap étaient
+actifs sans rien avoir fait.
+
+```bash
+free -h            # chercher la ligne « Swap: » — si elle affiche 4,0 Gi, il n'y a rien à faire
+```
+
+Si, et seulement si, la ligne `Swap:` affiche `0B` :
 
 ```bash
 fallocate -l 4G /swapfile
 chmod 600 /swapfile
 mkswap /swapfile && swapon /swapfile
 echo '/swapfile none swap sw 0 0' >> /etc/fstab      # pour qu'il survive au redémarrage
+free -h                                              # doit maintenant montrer 4,0 Gi
+```
 
-# Ne s'en servir que sous pression réelle, pour ne pas ralentir MySQL au quotidien.
+Dans les deux cas, dire au noyau de n'y toucher que sous pression réelle, pour ne pas ralentir
+MySQL au quotidien :
+
+```bash
 sysctl -w vm.swappiness=10
 echo 'vm.swappiness=10' > /etc/sysctl.d/99-swap.conf
-
-free -h                                              # doit montrer 4,0 Gi de Swap
 ```
 
 > Le swap sert de filet pendant le `next build`, pas de RAM supplémentaire au quotidien. Si
@@ -170,7 +180,8 @@ d'une erreur de manipulation ni d'un compte compromis — c'est le §4 qui prot�
   - `api.mondomaine.tld`
 - Ports **80** et **443** ouverts (Let's Encrypt valide via HTTP-01 sur le 80).
 - ~2 Go RAM au repos (MySQL + 2 process Node). **Le `next build` monte à 3,0 Go** (mesuré sur
-  2 cœurs) : sur une machine de 4 Go, le **swap du §0 est obligatoire**.
+  2 cœurs) : sur une machine de 4 Go, du **swap est indispensable** — LWS en fournit 4 Go
+  d'origine, à vérifier au §0.
 - Accès sortant vers `fonts.googleapis.com` **au moment du build** : `app/layout.tsx` charge la
   police Inter via `next/font/google`, qui la télécharge pendant la construction de l'image. Sans
   cet accès, le build s'arrête sur `Failed to fetch Inter from Google Fonts`.
