@@ -22,9 +22,30 @@ ne demande ni paiement d'avance ni engagement, et le support répond en françai
 
 | Choix | Valeur | Pourquoi |
 |---|---|---|
-| Distribution | **Debian 12** (ou Ubuntu 24.04 LTS) | Docker y est pris en charge officiellement. Ne pas prendre d'image avec panneau préinstallé (Plesk, cPanel) : elle occupe les ports 80/443 dont Caddy a besoin. |
+| Distribution | **Debian 13 « trixie »** (ou Ubuntu 24.04 LTS) | Voir l'encadré ci-dessous. Ne pas prendre d'image avec panneau préinstallé (Plesk, cPanel) : elle occupe les ports 80/443 dont Caddy a besoin. |
 | Datacenter | **Europe** | Depuis Cotonou, compter 100 à 150 ms d'aller-retour. Imperceptible pour de la saisie. |
 | Options | aucune | Pas de sauvegarde OVH : la nôtre part **hors du serveur** (§4), ce qu'un snapshot sur place ne fait pas. |
+
+> **Debian ou Ubuntu ?** Les deux font tourner Docker officiellement, et toute l'application vit
+> dans des conteneurs : l'hôte ne sert qu'à les lancer. La préférence pour Debian tient à trois
+> détails concrets, pas à un dogme.
+>
+> 1. **Moins de choses tournent.** Ubuntu embarque `snapd`, qui consomme de la mémoire et du disque
+>    et se met à jour sur son propre calendrier. Sur 75 Go et pour un hôte qui ne fait que porter
+>    Docker, c'est de l'encombrement — et un service qui ne tourne pas est un service qu'on
+>    n'attaque pas.
+> 2. **Le durcissement SSH est plus simple.** Depuis Ubuntu 24.04, SSH démarre par activation de
+>    socket : changer son port demande d'éditer `ssh.socket` en plus de `sshd_config`. La
+>    documentation d'OVHcloud porte l'exception. Un piège de moins avec Debian.
+> 3. **Versions plus prévisibles.** Debian ne change rien en cours de cycle.
+>
+> **Ce qui plaide pour Ubuntu**, pour être honnête : son support court jusqu'en avril 2029, contre
+> août 2028 pour Debian 13 (étendu à juin 2030 par l'équipe LTS), et on trouve davantage de
+> tutoriels écrits pour elle. Si vous êtes plus à l'aise avec Ubuntu, prenez Ubuntu — l'écart ne
+> justifie pas de travailler sur un système qu'on connaît moins bien.
+>
+> Dans les deux cas, prenez la version **stable en cours**, jamais l'oldstable : Debian 12
+> « bookworm » est sortie du support standard en juillet 2026 et ne vit plus que sous LTS.
 
 ### Première connexion
 
