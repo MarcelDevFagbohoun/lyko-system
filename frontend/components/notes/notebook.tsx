@@ -212,7 +212,10 @@ export function Notebook({
                     {note.updatedAt && ` · corrigée${note.updatedBy?.name ? ` par ${note.updatedBy.name}` : ""}`}
                   </p>
                 </div>
-                {(
+                {/* Une note appartient à qui l'a écrite : le carnet est un registre daté et signé,
+                    ce qu'un collègue a constaté doit rester tel qu'il l'a écrit. Le serveur le
+                    refuse aussi — l'écran se contente de ne pas proposer l'impossible. */}
+                {note.isMine && (
                   <div className="flex shrink-0 gap-1">
                     <button
                       type="button"

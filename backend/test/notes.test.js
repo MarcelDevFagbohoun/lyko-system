@@ -161,3 +161,54 @@ test('le carnet suit la permission de la fiche qu’il accompagne', async () => 
   const proprio = await fetch(`${base}/api/notes?entityType=owner&entityId=${fx.ownerId}`, { headers: agentHdr() });
   assert.equal(proprio.status, 404);
 });
+
+test('une note appartient à qui l’a écrite : un collègue ne la corrige ni ne la retire', async () => {
+  // Règle de l'utilisateur (2026-12-10) : « personne ne doit avoir le droit de supprimer quelque
+  // chose de l'autre ». Le carnet est un registre daté et signé — en cas de litige, ce qu'un
+  // collègue a constaté doit rester tel qu'il l'a écrit. Le planning applique déjà cette règle.
+  const [u] = await pool.query(
+    `INSERT INTO users (tenant_id, role, first_name, last_name, phone, password_hash)
+     VALUES (:t, 'agent', 'Collègue', 'Autre', :p, 'x')`,
+    { t: fx.tenantId, p: `06${Math.floor(Math.random() * 100000000)}` },
+  );
+  await pool.query(
+    "INSERT INTO user_permissions (user_id, permission_key) VALUES (:id, 'locataires')",
+    { id: u.insertId },
+  );
+  const collegue = () => ({
+    Authorization: `Bearer ${signAccessToken({ sub: u.insertId, tenantId: fx.tenantId, role: 'agent' })}`,
+    'Content-Type': 'application/json',
+  });
+
+  // Le DG écrit une note.
+  const creee = await fetch(`${base}/api/notes`, {
+    method: 'POST', headers: hdr(),
+    body: JSON.stringify({ entityType: 'renter', entityId: fx.renterId, title: 'Constat', body: 'Fuite constatée le 10.' }),
+  });
+  assert.equal(creee.status, 201);
+  const { notes: apresCreation } = await creee.json();
+  const note = apresCreation[0];
+  assert.equal(note.isMine, true, 'son auteur la reconnaît comme sienne');
+
+  // Le collègue la voit, mais elle n'est pas à lui.
+  const vue = await fetch(`${base}/api/notes?entityType=renter&entityId=${fx.renterId}`, { headers: collegue() });
+  const { notes: vues } = await vue.json();
+  assert.equal(vues.find((n) => n.id === note.id).isMine, false);
+
+  // Il ne peut ni la corriger ni la retirer.
+  const correction = await fetch(`${base}/api/notes/${note.id}`, {
+    method: 'PATCH', headers: collegue(), body: JSON.stringify({ body: 'Rien vu du tout.' }),
+  });
+  assert.equal(correction.status, 403);
+  const retrait = await fetch(`${base}/api/notes/${note.id}`, { method: 'DELETE', headers: collegue() });
+  assert.equal(retrait.status, 403);
+
+  // Et la note est intacte.
+  const [[row]] = await pool.query('SELECT body, deleted_at FROM entity_notes WHERE id = :id', { id: note.id });
+  assert.equal(row.body, 'Fuite constatée le 10.');
+  assert.equal(row.deleted_at, null);
+
+  // Son auteur, lui, la retire sans difficulté.
+  const parAuteur = await fetch(`${base}/api/notes/${note.id}`, { method: 'DELETE', headers: hdr() });
+  assert.equal(parAuteur.status, 200);
+});

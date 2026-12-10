@@ -23,6 +23,11 @@ export type EntityNote = {
   author: Actor;
   /** Qui a corrigé la note. `null` tant qu'elle n'a jamais été modifiée. */
   updatedBy: Actor | null;
+  /**
+   * Vrai si le lecteur est l'auteur. Seul lui peut corriger ou retirer sa note — le carnet est un
+   * registre daté et signé, et ce qu'un collègue a constaté doit rester tel qu'il l'a écrit.
+   */
+  isMine: boolean;
 };
 
 export type NoteInput = { title?: string | null; category?: NoteCategory; body: string };

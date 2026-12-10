@@ -22,12 +22,12 @@ const MAX_BODY = 20000;
 const MAX_TITLE = 120;
 
 const SELECT = `
-  n.id, n.title, n.category, n.body, n.created_at, n.updated_at,
+  n.id, n.title, n.category, n.body, n.created_at, n.updated_at, n.author_id,
   a.first_name AS a_first, a.last_name AS a_last, a.role AS a_role,
   e.first_name AS e_first, e.last_name AS e_last, e.role AS e_role
 `;
 
-function toPublic(r) {
+function toPublic(r, userId = null) {
   return {
     id: r.id,
     title: r.title,
@@ -39,6 +39,10 @@ function toPublic(r) {
     // Qui a corrigé, et non seulement qu'une correction a eu lieu : une note modifiée par un autre
     // que son auteur ne se lit pas de la même façon.
     updatedBy: r.e_first ? toActor(r.e_first, r.e_last, r.e_role) : null,
+    // L'écran n'a pas besoin de savoir QUI a écrit pour décider d'afficher les boutons, seulement
+    // si c'est le lecteur. Renvoyer l'identifiant de l'auteur à la place exposerait inutilement
+    // les numéros de comptes des employés.
+    isMine: userId != null && r.author_id === userId,
   };
 }
 
@@ -54,7 +58,7 @@ function normalize({ title, category, body }) {
 }
 
 /** Les notes d'une fiche, la plus récente d'abord. Les notes retirées n'y figurent plus. */
-async function list(tenantId, entityType, entityId, db = pool) {
+async function list(tenantId, entityType, entityId, userId = null, db = pool) {
   const [rows] = await db.query(
     `SELECT ${SELECT} FROM entity_notes n
        LEFT JOIN users a ON a.id = n.author_id
@@ -65,7 +69,7 @@ async function list(tenantId, entityType, entityId, db = pool) {
       LIMIT 500`,
     { tenantId, entityType, entityId },
   );
-  return rows.map(toPublic);
+  return rows.map((r) => toPublic(r, userId));
 }
 
 async function getOne(tenantId, id, db = pool) {
@@ -77,7 +81,14 @@ async function getOne(tenantId, id, db = pool) {
     { tenantId, id },
   );
   if (!rows[0]) throw new ApiError(404, 'Note introuvable');
-  return { ...toPublic(rows[0]), entityType: rows[0].entity_type, entityId: rows[0].entity_id };
+  // `authorId` n'est pas exposé par `toPublic` (l'écran affiche un nom, pas un identifiant) : il
+  // sert ici à savoir qui peut corriger ou retirer la note.
+  return {
+    ...toPublic(rows[0]),
+    authorId: rows[0].author_id,
+    entityType: rows[0].entity_type,
+    entityId: rows[0].entity_id,
+  };
 }
 
 async function create(tenantId, userId, entityType, entityId, data) {
@@ -87,11 +98,27 @@ async function create(tenantId, userId, entityType, entityId, data) {
      VALUES (:tenantId, :entityType, :entityId, :title, :category, :body, :by)`,
     { tenantId, entityType, entityId, ...values, by: userId },
   );
-  return list(tenantId, entityType, entityId);
+  return list(tenantId, entityType, entityId, userId);
+}
+
+/**
+ * Une note appartient à qui l'a écrite (règle de l'utilisateur, 2026-12-10 : « personne ne doit
+ * avoir le droit de supprimer quelque chose de l'autre »).
+ *
+ * Le carnet est un registre daté et signé : en cas de litige, ce qu'un collègue a constaté doit
+ * rester tel qu'il l'a écrit. Un autre employé qui le corrigerait ou le retirerait effacerait le
+ * témoignage de quelqu'un d'autre — même le DG n'y touche pas, comme sur le planning, où la même
+ * règle s'applique déjà aux tâches et aux objectifs.
+ */
+function assertAuthor(note, userId) {
+  if (note.authorId !== userId) {
+    throw new ApiError(403, "Cette note est d'un collègue : seul son auteur peut la corriger ou la retirer.");
+  }
 }
 
 async function update(tenantId, userId, id, data) {
   const current = await getOne(tenantId, id);
+  assertAuthor(current, userId);
   const values = normalize({ ...current, ...data });
   await pool.query(
     `UPDATE entity_notes SET title = :title, category = :category, body = :body,
@@ -99,17 +126,18 @@ async function update(tenantId, userId, id, data) {
       WHERE tenant_id = :tenantId AND id = :id AND deleted_at IS NULL`,
     { tenantId, id, ...values, by: userId },
   );
-  return list(tenantId, current.entityType, current.entityId);
+  return list(tenantId, current.entityType, current.entityId, userId);
 }
 
 /** Retrait logique : la note sort du carnet, pas de la base. */
 async function remove(tenantId, userId, id) {
   const current = await getOne(tenantId, id);
+  assertAuthor(current, userId);
   await pool.query(
     'UPDATE entity_notes SET deleted_at = NOW(), deleted_by = :by WHERE tenant_id = :tenantId AND id = :id',
     { tenantId, id, by: userId },
   );
-  return list(tenantId, current.entityType, current.entityId);
+  return list(tenantId, current.entityType, current.entityId, userId);
 }
 
 module.exports = { list, getOne, create, update, remove, CATEGORIES, MAX_BODY, MAX_TITLE };

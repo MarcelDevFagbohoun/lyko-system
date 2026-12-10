@@ -75,7 +75,7 @@ router.get('/', async (req, res, next) => {
     const id = Number(req.query.entityId);
     if (!TABLES[type] || !Number.isInteger(id)) throw new ApiError(400, 'Paramètres invalides');
     await assertEntity(req.user, type, id);
-    res.json({ notes: await notes.list(req.user.tenantId, type, id) });
+    res.json({ notes: await notes.list(req.user.tenantId, type, id, req.user.id) });
   } catch (err) { next(err); }
 });
 
@@ -98,7 +98,7 @@ router.get('/sheet', async (req, res, next) => {
     await assertEntity(req.user, entityType, entityId);
     const [sheet, legacyNotes] = await Promise.all([
       noteSheets.getSheet(req.user.tenantId, entityType, entityId),
-      notes.list(req.user.tenantId, entityType, entityId),
+      notes.list(req.user.tenantId, entityType, entityId, req.user.id),
     ]);
     res.json({ sheet, legacyNotes });
   } catch (err) { next(err); }
