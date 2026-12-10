@@ -12,31 +12,59 @@ Volumes : db_data · uploads · caddy_data · caddy_config
 
 ---
 
-## 0. Commander et préparer le VPS (OVHcloud)
+## 0. Préparer le VPS (LWS)
 
-Hébergeur retenu le 2026-12-10 : **OVHcloud, gamme VPS-2** — 4 vCore, 8 Go de RAM, 75 Go NVMe,
-7,21 € HT/mois, sans engagement. Comparé à cinq autres offres : c'est la seule, avec Contabo, qui
-ne demande ni paiement d'avance ni engagement, et le support répond en français.
+Hébergeur retenu le 2026-12-10 : **LWS**, offre VPS. Datacenters en France, support francophone.
+Depuis Cotonou, compter 100 à 150 ms d'aller-retour — imperceptible pour de la saisie.
 
-À la commande :
+### Avant tout : repartir d'un système nu
 
-| Choix | Valeur | Pourquoi |
-|---|---|---|
-| Distribution | **Debian 13 « trixie »** (ou Ubuntu 24.04 LTS) | Voir l'encadré ci-dessous. Ne pas prendre d'image avec panneau préinstallé (Plesk, cPanel) : elle occupe les ports 80/443 dont Caddy a besoin. |
-| Datacenter | **Europe** | Depuis Cotonou, compter 100 à 150 ms d'aller-retour. Imperceptible pour de la saisie. |
-| Options | aucune | Pas de sauvegarde OVH : la nôtre part **hors du serveur** (§4), ce qu'un snapshot sur place ne fait pas. |
+Un VPS livré avec un panneau préinstallé (Plesk, cPanel, ISPConfig) **ne convient pas** : ces
+panneaux occupent les ports 80 et 443 dont Caddy a besoin, et leur infogérance retire l'accès root
+sans lequel Docker ne s'installe pas. La réinstallation est donc la première étape, pas un recours.
+
+Dans l'espace client LWS, **avant** de réinstaller :
+
+1. **Déposer sa clé SSH.** Sur votre poste, `ssh-keygen -t ed25519 -C "mon-ordinateur"`, puis
+   copier le contenu de `~/.ssh/id_ed25519.pub`. Dans le Panel KVM → **Clés SSH** →
+   **+ Ajouter une clé SSH**, coller la clé : elle passe en « Auto-installée ».
+2. **Réinstaller.** Gestion du VPS → **Administration avancée** → **OS reinstallation**. Choisir
+   **Debian 13 « trixie »**, vérifier que la clé SSH est **cochée**, taper `reinstallation` pour
+   confirmer, valider.
+
+> La réinstallation **efface tout le disque** — fichiers, bases, certificats. C'est sans
+> conséquence sur un serveur neuf ; sur un serveur en service, la sauvegarde hors serveur (§4) est
+> ce qui permet de recommencer.
+
+La clé installée à ce moment-là évite toute phase de mot de passe : la connexion se fait
+directement, et il n'y a jamais de mot de passe à deviner pour un robot.
+
+**Si l'accès root est refusé**, c'est que l'infogérance LWS est active sur le VPS : elle se
+désactive depuis l'espace client. Attention, le chemin inverse n'est pas gratuit — réactiver
+l'infogérance impose une nouvelle réinstallation, donc la perte du disque. À décider une fois, au
+début.
+
+### Première connexion
+
+```bash
+ssh root@<IP_DU_VPS>            # aucun mot de passe demandé, la clé suffit
+apt update && apt upgrade -y
+```
+
+Contrairement à d'autres hébergeurs, **LWS livre root directement** : pas d'utilisateur
+intermédiaire, pas de `sudo` à préfixer. Les commandes de ce document s'exécutent donc telles
+quelles.
 
 > **Debian ou Ubuntu ?** Les deux font tourner Docker officiellement, et toute l'application vit
 > dans des conteneurs : l'hôte ne sert qu'à les lancer. La préférence pour Debian tient à trois
 > détails concrets, pas à un dogme.
 >
 > 1. **Moins de choses tournent.** Ubuntu embarque `snapd`, qui consomme de la mémoire et du disque
->    et se met à jour sur son propre calendrier. Sur 75 Go et pour un hôte qui ne fait que porter
->    Docker, c'est de l'encombrement — et un service qui ne tourne pas est un service qu'on
->    n'attaque pas.
+>    et se met à jour sur son propre calendrier. Pour un hôte qui ne fait que porter Docker, c'est
+>    de l'encombrement — et un service qui ne tourne pas est un service qu'on n'attaque pas.
 > 2. **Le durcissement SSH est plus simple.** Depuis Ubuntu 24.04, SSH démarre par activation de
->    socket : changer son port demande d'éditer `ssh.socket` en plus de `sshd_config`. La
->    documentation d'OVHcloud porte l'exception. Un piège de moins avec Debian.
+>    socket : changer son port demande d'éditer `ssh.socket` en plus de `sshd_config`. Un piège de
+>    moins avec Debian.
 > 3. **Versions plus prévisibles.** Debian ne change rien en cours de cycle.
 >
 > **Ce qui plaide pour Ubuntu**, pour être honnête : son support court jusqu'en avril 2029, contre
@@ -47,65 +75,42 @@ ne demande ni paiement d'avance ni engagement, et le support répond en françai
 > Dans les deux cas, prenez la version **stable en cours**, jamais l'oldstable : Debian 12
 > « bookworm » est sortie du support standard en juillet 2026 et ne vit plus que sous LTS.
 
-### Première connexion
-
-OVHcloud ne livre **pas** d'accès root. L'e-mail de livraison donne l'IP et un lien sécurisé vers un
-mot de passe temporaire ; l'utilisateur est **`debian`** sur Debian, `ubuntu` sur Ubuntu. Le mot de
-passe doit être changé dès la première connexion — la session se ferme ensuite, il faut se
-reconnecter.
-
-```bash
-ssh debian@<IP_DU_VPS>          # mot de passe temporaire, puis nouveau mot de passe
-sudo apt update && sudo apt upgrade -y
-```
-
-La connexion root en SSH est désactivée par défaut, et **on la laisse ainsi** : tout passe par
-`sudo`.
-
 ### Sécuriser avant d'installer quoi que ce soit
 
-Un VPS exposé sur Internet est balayé par des robots dans l'heure qui suit sa livraison. Ces quatre
-étapes se font **avant** de déployer l'application.
+Un VPS exposé sur Internet est balayé par des robots dans l'heure qui suit sa livraison. Ces trois
+étapes se font **avant** de déployer l'application. La clé SSH étant déjà posée à la
+réinstallation, il reste à fermer la porte du mot de passe.
 
 ```bash
-# 1. Clé SSH depuis votre poste (à faire sur VOTRE machine, pas sur le VPS)
-ssh-copy-id debian@<IP_DU_VPS>
+# 1. Couper l'authentification par mot de passe — vérifiez d'abord que la clé fonctionne,
+#    sinon vous vous enfermez dehors. Gardez cette session SSH ouverte le temps du test.
+sed -i 's/^#\?PasswordAuthentication .*/PasswordAuthentication no/' /etc/ssh/sshd_config
+systemctl restart ssh
 
-# 2. Couper l'authentification par mot de passe — vérifiez d'abord que la clé fonctionne,
-#    sinon vous vous enfermez dehors.
-sudo sed -i 's/^#\?PasswordAuthentication .*/PasswordAuthentication no/' /etc/ssh/sshd_config
-sudo systemctl restart ssh
+# 2. Pare-feu : seuls SSH, HTTP et HTTPS entrent.
+apt install -y ufw
+ufw allow OpenSSH && ufw allow 80/tcp && ufw allow 443/tcp
+ufw enable
 
-# 3. Pare-feu : seuls SSH, HTTP et HTTPS entrent.
-sudo apt install -y ufw
-sudo ufw allow OpenSSH && sudo ufw allow 80/tcp && sudo ufw allow 443/tcp
-sudo ufw enable
-
-# 4. Bannir les acharnés, et appliquer les correctifs de sécurité tout seul.
-sudo apt install -y fail2ban unattended-upgrades
-sudo systemctl enable --now fail2ban
+# 3. Bannir les acharnés, et appliquer les correctifs de sécurité tout seul.
+apt install -y fail2ban unattended-upgrades
+systemctl enable --now fail2ban
 ```
 
-> Le port SSH peut aussi être déplacé (OVHcloud suggère un numéro entre 49152 et 65535). Ça réduit
-> le bruit dans les journaux, pas le risque réel : la clé SSH et fail2ban font le vrai travail.
-> Si vous le déplacez, **ouvrez le nouveau port dans UFW avant** de redémarrer le service.
+> Travailler en root au quotidien n'est pas idéal, mais la clé SSH est ici la seule porte d'entrée :
+> la protéger sur votre poste protège le serveur. Elle n'a rien à faire sur une machine partagée.
 
 ### Docker
 
 ```bash
-curl -fsSL https://get.docker.com | sudo sh
-sudo usermod -aG docker debian        # se déconnecter/reconnecter pour que ça prenne effet
+curl -fsSL https://get.docker.com | sh
 docker compose version                # doit afficher ≥ 2.20
 ```
 
-> Appartenir au groupe `docker` équivaut à être root sur la machine : qui peut lancer un conteneur
-> peut monter le disque entier. C'est l'usage courant et on le garde, mais ça veut dire que la clé
-> SSH de ce compte protège tout le serveur. Elle n'a rien à faire sur une machine partagée.
+### Le disque, à surveiller
 
-### Le disque : 75 Go, à surveiller
-
-C'est la seule contrainte réelle de cette gamme. Trois choses grossissent : `db_data` (lentement),
-`uploads` (les photos d'états des lieux, vite) et `backups` (vite aussi si rien ne les évacue).
+Trois choses grossissent : `db_data` (lentement), `uploads` (les photos d'états des lieux, vite)
+et `backups` (vite aussi si rien ne les évacue).
 
 ```bash
 df -h /                                        # occupation générale
@@ -113,10 +118,14 @@ docker system df                               # ce que Docker occupe
 du -sh /var/lib/docker/volumes/*               # quel volume grossit
 ```
 
-Quand on approche des 60 Go : vérifier d'abord que `backup-db.sh` envoie bien **hors du serveur**
-(§4) et purger les archives locales, puis `docker system prune -af` pour les images mortes. Le
-disque d'un VPS OVHcloud s'agrandit en changeant de gamme, pas à chaud — mieux vaut ne pas y arriver
-un vendredi soir.
+Quand le disque se remplit : vérifier d'abord que `backup-db.sh` envoie bien **hors du serveur**
+(§4) et purger les archives locales, puis `docker system prune -af` pour les images mortes. Chez
+LWS comme ailleurs, le disque s'agrandit en changeant d'offre, pas à chaud — mieux vaut ne pas y
+arriver un vendredi soir.
+
+Les sauvegardes quotidiennes offertes par LWS ne couvrent que les VPS **jusqu'à 20 Go** : au-delà,
+elles sont en option. De toute façon, une sauvegarde qui reste chez l'hébergeur ne protège pas
+d'une erreur de manipulation ni d'un compte compromis — c'est le §4 qui protège.
 
 ---
 
@@ -127,9 +136,9 @@ un vendredi soir.
   - `app.mondomaine.tld`
   - `api.mondomaine.tld`
 - Ports **80** et **443** ouverts (Let's Encrypt valide via HTTP-01 sur le 80).
-- ~2 Go RAM (MySQL + 2 process Node) — le VPS-2 en offre 8, dont le `next build` a besoin au
-  moment de la construction de l'image. Disque : prévoir la croissance de `db_data` + `uploads` +
-  `backups` (§0).
+- ~2 Go RAM au repos (MySQL + 2 process Node), mais le `next build` au moment de construire
+  l'image en demande davantage : avec 4 Go ou moins, prévoir du swap. Disque : prévoir la
+  croissance de `db_data` + `uploads` + `backups` (§0).
 
 ## 2. Première installation
 
@@ -232,8 +241,8 @@ docker compose -f compose.prod.yml ps               # état et santé des conten
 Hors Docker, si MariaDB tourne en service système :
 
 ```bash
-sudo systemctl restart mariadb
-sudo systemctl status mariadb
+systemctl restart mariadb
+systemctl status mariadb
 ```
 
 ## 4. Sauvegardes
@@ -248,7 +257,7 @@ base disparaît avec lui (panne, piratage, erreur de manipulation).
 1. **Phrase secrète** : `openssl rand -base64 32` → `BACKUP_PASSPHRASE=` dans le `.env`
    (sans espace). **La noter aussi hors du serveur** (gestionnaire de mots de passe, papier
    au coffre) : sans elle les sauvegardes sont illisibles, y compris la copie du `.env`.
-2. **Stockage externe** : `sudo apt install rclone gnupg`, puis `rclone config` pour créer
+2. **Stockage externe** : `apt install -y rclone gnupg`, puis `rclone config` pour créer
    une destination (Backblaze B2, S3, Google Drive, autre serveur en SFTP…). Renseigner
    `BACKUP_REMOTE=nom:dossier` — un dossier **dédié** aux sauvegardes (la rotation y supprime
    tout fichier de plus de 90 jours).
