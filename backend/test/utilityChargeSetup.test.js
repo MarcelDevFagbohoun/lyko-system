@@ -148,3 +148,51 @@ test('un agent hors portefeuille ne configure ni ne lit ce bien', async () => {
     /introuvable/i, 404,
   );
 });
+
+test('toutes les unités d’un compteur partagé portent SON numéro', async () => {
+  // Règle de l'utilisateur (2026-12-10) : un compteur partagé est UN appareil physique posé par la
+  // régie. Les unités qu'il alimente ne peuvent pas porter des numéros différents — avant, chaque
+  // ligne avait son champ, et le contrôle d'unicité refusait de toute façon le numéro commun.
+  const numero = num();
+  const res = await createShared({
+    meterNumber: numero,
+    lines: [
+      { unitId: fx.unitId, unitPrice: 225 },
+      { unitId: unitB, unitPrice: 180 },
+    ],
+  });
+
+  const [rows] = await pool.query(
+    `SELECT kind, unit_id, meter_number FROM utility_meters
+      WHERE tenant_id = :t AND status = 'actif' AND (id = :p OR parent_meter_id = :p)
+      ORDER BY kind, unit_id`,
+    { t: fx.tenantId, p: res.shared[0].id },
+  );
+  assert.equal(rows.length, 3, 'le compteur et ses deux décomptes');
+  for (const r of rows) {
+    assert.equal(r.meter_number, numero, `${r.kind} ${r.unit_id ?? ''} doit porter le numéro du compteur`);
+  }
+});
+
+test('une unité ajoutée plus tard reprend le numéro du compteur', async () => {
+  const numero = num();
+  const res = await createShared({ meterNumber: numero, lines: [{ unitId: fx.unitId, unitPrice: 225 }] });
+  const parent = res.shared[0];
+
+  const ajoute = await setup.attachUnit(fx.tenantId, fx.dgId, parent.id, null, {
+    unitId: unitB, unitPrice: 180, startIndex: 0, startIndexDate: today,
+  });
+  assert.equal(ajoute.meterNumber, numero);
+});
+
+test('le numéro reste refusé à un compteur étranger', async () => {
+  // L'assouplissement ne vaut QUE pour une même famille : deux appareils distincts sous le même
+  // numéro rendraient les relevés impossibles à rattacher.
+  const numero = num();
+  await createShared({ meterNumber: numero, lines: [{ unitId: fx.unitId, unitPrice: 225 }] });
+  await rejectsWith(
+    createShared({ meterNumber: numero, lines: [{ unitId: unitB, unitPrice: 180 }] }),
+    /déjà utilisé/i,
+    409,
+  );
+});

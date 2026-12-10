@@ -159,7 +159,9 @@ async function createShared(tenantId, userId, propertyId, scopeAgentId, data) {
         parentMeterId: parentId,
         unitPrice: Number(line.unitPrice),
         decompteLabel: label,
-        meterNumber: line.meterNumber ?? null,
+        // Le numéro est celui du compteur partagé, jamais un numéro propre : l'appareil posé par
+        // la SONEB ou la SBEE est unique, toutes les unités qu'il alimente portent le sien.
+        meterNumber: data.meterNumber ?? null,
         startIndex: line.startIndex ?? 0,
         startIndexDate: line.startIndexDate ?? data.startIndexDate,
         notes: line.notes ?? null,
@@ -184,7 +186,7 @@ async function attachUnit(tenantId, userId, parentMeterId, scopeAgentId, data) {
   const conn = await pool.getConnection();
   try {
     const parent = await conn.query(
-      `SELECT id, property_id, utility_type, kind, unit_id, status FROM utility_meters
+      `SELECT id, property_id, utility_type, kind, unit_id, status, meter_number FROM utility_meters
        WHERE id = :id AND tenant_id = :tenantId LIMIT 1`,
       { id: parentMeterId, tenantId },
     ).then(([rows]) => rows[0]);
@@ -210,7 +212,8 @@ async function attachUnit(tenantId, userId, parentMeterId, scopeAgentId, data) {
       parentMeterId: parentMeterId,
       unitPrice: Number(data.unitPrice),
       decompteLabel: data.decompteLabel ? String(data.decompteLabel).trim().toUpperCase() : nextLabel(taken),
-      meterNumber: data.meterNumber ?? null,
+      // Comme à la création : l'unité reprend le numéro du compteur qui l'alimente.
+      meterNumber: parent.meter_number ?? null,
       startIndex: data.startIndex ?? 0,
       startIndexDate: data.startIndexDate,
       notes: data.notes ?? null,

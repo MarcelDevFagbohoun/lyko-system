@@ -13,7 +13,6 @@ import {
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/input";
 import { useToast } from "@/lib/toast/toast-context";
-import { warnIfMeterNumberLengthUnusual } from "./shared";
 
 /**
  * Le compteur PERSONNEL d'une unité, ou un compteur de parties communes (refonte du 2026-12-08).
@@ -127,7 +126,6 @@ export function MeterForm({
         defaultVarianceBearer: billingOwner === "entreprise" ? "proprietaire" : null,
         defaultVarianceSplit: billingOwner === "entreprise" ? "prorata" : null,
       });
-      if (meterNumber.trim()) warnIfMeterNumberLengthUnusual(toast, UTILITY_LABELS[utilityType], meterNumber);
       toast.success("Compteur enregistré.");
       onCreated();
     } catch (err) {

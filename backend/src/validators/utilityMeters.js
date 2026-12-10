@@ -76,7 +76,10 @@ const sharedLineSchema = z.object({
   unitId: idSchema,
   unitPrice: priceSchema,
   decompteLabel: optionalText(8),
-  meterNumber: optionalText(50),
+  // Pas de `meterNumber` ici : un compteur partagé est UN appareil physique, et chaque unité qu'il
+  // alimente porte son numéro. Le service le recopie depuis le parent (règle du 2026-12-10) ; le
+  // laisser saisissable par ligne rouvrirait la porte à des numéros divergents pour un seul
+  // compteur, qu'aucun relevé ne saurait ensuite rattacher.
   startIndex: indexSchema.default(0),
   startIndexDate: dateSchema.optional().nullable(),
   notes: optionalText(255),

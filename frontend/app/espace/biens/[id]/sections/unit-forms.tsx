@@ -23,7 +23,6 @@ import {
   CardContent,
 } from "@/components/ui/card";
 import { useToast } from "@/lib/toast/toast-context";
-import { warnIfMeterNumberLengthUnusual } from "./shared";
 
 /** Action « le locataire a quitté » : termine le bail actif et remet l'unité « Libre ». */
 export function ReleaseUnitAction({
@@ -202,8 +201,6 @@ export function EditUnitForm({
     if (!accessToken) return;
     setSubmitting(true);
     setError(null);
-    warnIfMeterNumberLengthUnusual(toast, "SONEB", sonebMeterNumber);
-    warnIfMeterNumberLengthUnusual(toast, "SBEE", sbeeMeterNumber);
     try {
       await updateUnit(accessToken, propertyId, unit.id, {
         designation,
@@ -327,8 +324,6 @@ export function NewUnitForm({
     if (!accessToken) return;
     setSubmitting(true);
     setError(null);
-    warnIfMeterNumberLengthUnusual(toast, "SONEB", sonebMeterNumber);
-    warnIfMeterNumberLengthUnusual(toast, "SBEE", sbeeMeterNumber);
     try {
       const res = await createUnit(accessToken, propertyId, {
         designation,

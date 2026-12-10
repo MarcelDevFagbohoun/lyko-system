@@ -131,16 +131,26 @@ async function assertRulesAndNormalize(conn, tenantId, propertyId, data, { exclu
     }
   }
 
-  // Un même numéro ne peut pas désigner deux compteurs en service pour la même énergie : les relevés
-  // et les factures deviendraient impossibles à rattacher avec certitude. Un compteur remplacé garde
-  // le sien (historique), il ne bloque donc pas.
+  // Un même numéro ne peut pas désigner deux compteurs PHYSIQUES en service pour la même énergie :
+  // les relevés et les factures deviendraient impossibles à rattacher avec certitude. Un compteur
+  // remplacé garde le sien (historique), il ne bloque donc pas.
+  //
+  // Un compteur partagé et ses décomptes, eux, SONT le même appareil : ils portent tous son numéro
+  // (règle de l'utilisateur, 2026-12-10). La famille est donc exclue du contrôle — sans quoi la
+  // configuration normale d'un immeuble à compteur unique serait refusée au premier décompte.
   if (data.meterNumber) {
+    const family = data.kind === 'decompteur' ? data.parentMeterId : (excludeMeterId ?? null);
     const [[clash]] = await conn.query(
       `SELECT m.id, p.code AS property_code FROM utility_meters m
        JOIN properties p ON p.id = m.property_id
        WHERE m.tenant_id = :tenantId AND m.utility_type = :utilityType AND m.meter_number = :meterNumber
-         AND m.status = 'actif' AND (:excludeId IS NULL OR m.id <> :excludeId) LIMIT 1`,
-      { tenantId, utilityType: data.utilityType, meterNumber: data.meterNumber, excludeId: excludeMeterId },
+         AND m.status = 'actif' AND (:excludeId IS NULL OR m.id <> :excludeId)
+         AND (:family IS NULL OR (m.id <> :family AND (m.parent_meter_id IS NULL OR m.parent_meter_id <> :family)))
+       LIMIT 1`,
+      {
+        tenantId, utilityType: data.utilityType, meterNumber: data.meterNumber,
+        excludeId: excludeMeterId, family,
+      },
     );
     if (clash) {
       throw new ApiError(409, `Ce numéro de compteur est déjà utilisé sur le bien ${clash.property_code}.`);
@@ -348,6 +358,18 @@ async function updateMeter(tenantId, userId, meterId, scopeAgentId, data) {
         notes: values.notes ?? null,
       },
     );
+
+    // Un compteur partagé qui change de numéro emmène ses décomptes avec lui : c'est le même
+    // appareil, il ne peut pas en porter deux. Sans cela, corriger une faute de frappe sur le
+    // compteur laisserait les unités reliées sous l'ancien numéro.
+    if (current.kind === 'compteur') {
+      await conn.query(
+        `UPDATE utility_meters SET meter_number = :meterNumber
+          WHERE tenant_id = :tenantId AND parent_meter_id = :id AND status = 'actif'`,
+        { tenantId, id: meterId, meterNumber: values.meterNumber ?? null },
+      );
+    }
+
     await conn.commit();
     const [rows] = await pool.query(
       `SELECT ${METER_SELECT} FROM utility_meters m ${METER_JOINS} WHERE m.id = :id`, { id: meterId },

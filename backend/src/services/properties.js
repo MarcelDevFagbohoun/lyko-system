@@ -26,22 +26,46 @@ const UPLOADS_ROOT = path.join(__dirname, '../../uploads');
  * inchangée ne doit jamais se déclarer en conflit avec soi-même.
  */
 async function assertMeterNumbersAvailable(conn, tenantId, { sonebMeterNumber, sbeeMeterNumber }, excludeUnitId) {
-  if (sonebMeterNumber) {
+  for (const [column, value, label] of [
+    ['soneb_meter_number', sonebMeterNumber, 'SONEB'],
+    ['sbee_meter_number', sbeeMeterNumber, 'SBEE'],
+  ]) {
+    if (!value) continue;
     const [rows] = await conn.query(
-      `SELECT id FROM property_units WHERE tenant_id = :tenantId AND soneb_meter_number = :value
-       ${excludeUnitId ? 'AND id != :excludeUnitId' : ''} LIMIT 1`,
-      { tenantId, value: sonebMeterNumber, excludeUnitId },
+      `SELECT id FROM property_units WHERE tenant_id = :tenantId AND ${column} = :value
+       ${excludeUnitId ? 'AND id != :excludeUnitId' : ''}`,
+      { tenantId, value, excludeUnitId },
     );
-    if (rows[0]) throw new ApiError(409, 'Ce numéro de compteur SONEB est déjà utilisé par une autre unité');
+    if (rows.length === 0) continue;
+
+    // Un compteur partagé alimente plusieurs unités : elles portent toutes son numéro, parce que
+    // l'appareil posé par la SONEB ou la SBEE est unique. Le doublon n'est donc une faute que si
+    // les unités ne dépendent PAS du même compteur — ce que seul `utility_meters` peut dire.
+    if (await shareTheSameMeter(conn, tenantId, value, [...rows.map((r) => r.id), excludeUnitId])) continue;
+
+    throw new ApiError(409, `Ce numéro de compteur ${label} est déjà utilisé par une unité qui ne dépend pas du même compteur`);
   }
-  if (sbeeMeterNumber) {
-    const [rows] = await conn.query(
-      `SELECT id FROM property_units WHERE tenant_id = :tenantId AND sbee_meter_number = :value
-       ${excludeUnitId ? 'AND id != :excludeUnitId' : ''} LIMIT 1`,
-      { tenantId, value: sbeeMeterNumber, excludeUnitId },
-    );
-    if (rows[0]) throw new ApiError(409, 'Ce numéro de compteur SBEE est déjà utilisé par une autre unité');
-  }
+}
+
+/**
+ * Vrai quand toutes les unités citées sont reliées au MÊME compteur portant ce numéro — soit comme
+ * décomptes du même parent, soit sur le compteur lui-même. Les unités inconnues de
+ * `utility_meters` (aucun compteur configuré) ne partagent rien : le doublon reste refusé.
+ */
+async function shareTheSameMeter(conn, tenantId, meterNumber, unitIds) {
+  const ids = unitIds.filter((id) => id != null);
+  if (ids.length === 0) return false;
+  const [rows] = await conn.query(
+    `SELECT m.unit_id, COALESCE(m.parent_meter_id, m.id) AS family
+       FROM utility_meters m
+       JOIN utility_meters fam ON fam.id = COALESCE(m.parent_meter_id, m.id)
+      WHERE m.tenant_id = :tenantId AND m.status = 'actif' AND m.unit_id IN (:ids)
+        AND fam.meter_number = :meterNumber`,
+    { tenantId, ids, meterNumber },
+  );
+  const families = new Set(rows.map((r) => r.family));
+  const covered = new Set(rows.map((r) => r.unit_id));
+  return families.size === 1 && ids.every((id) => covered.has(id));
 }
 
 // Bien + son propriétaire joint (nom/téléphone) + son créateur (nom/rôle) :

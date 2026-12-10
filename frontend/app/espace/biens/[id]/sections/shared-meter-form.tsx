@@ -16,7 +16,6 @@ import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/input";
 import { useToast } from "@/lib/toast/toast-context";
 import { ChoiceRow, todayIso, unitOfMeasure } from "./meter-form";
-import { warnIfMeterNumberLengthUnusual } from "./shared";
 
 /**
  * Le compteur PARTAGÉ et les unités qu'il alimente, saisis ensemble (refonte du 2026-12-08) :
@@ -32,7 +31,9 @@ import { warnIfMeterNumberLengthUnusual } from "./shared";
  * l'entreprise, qui la récupère ensuite auprès des unités reliées.
  */
 
-type Line = { unitId: number | null; unitPrice: string; decompteLabel: string; meterNumber: string };
+// Pas de numéro par ligne : un compteur partagé est UN appareil, toutes les unités qu'il alimente
+// portent son numéro. Le serveur le recopie sur chaque décompte.
+type Line = { unitId: number | null; unitPrice: string; decompteLabel: string };
 
 /** A, B, C… — le même ordre que le serveur, pour que l'aperçu ne mente pas. */
 const labelForIndex = (index: number) => {
@@ -45,7 +46,7 @@ const labelForIndex = (index: number) => {
   return out;
 };
 
-const emptyLine = (): Line => ({ unitId: null, unitPrice: "", decompteLabel: "", meterNumber: "" });
+const emptyLine = (): Line => ({ unitId: null, unitPrice: "", decompteLabel: "" });
 
 export function SharedMeterForm({
   propertyId,
@@ -99,7 +100,6 @@ export function SharedMeterForm({
         unitId: l.unitId as number,
         unitPrice: Number(l.unitPrice),
         decompteLabel: l.decompteLabel.trim() || null,
-        meterNumber: l.meterNumber.trim() || null,
         startIndex: 0,
         startIndexDate,
       }));
@@ -111,7 +111,6 @@ export function SharedMeterForm({
         startIndexDate,
         lines: payload,
       });
-      if (meterNumber.trim()) warnIfMeterNumberLengthUnusual(toast, UTILITY_LABELS[utilityType], meterNumber);
       toast.success(
         `Compteur partagé enregistré, ${payload.length} unité${payload.length > 1 ? "s" : ""} reliée${payload.length > 1 ? "s" : ""}.`,
       );
@@ -155,7 +154,7 @@ export function SharedMeterForm({
       {ready && (
         <>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <Field label="Numéro du compteur partagé" htmlFor="sharedNumber">
+            <Field label="Numéro du compteur partagé" htmlFor="sharedNumber" hint="Reporté sur toutes les unités reliées.">
               <Input
                 id="sharedNumber"
                 value={meterNumber}
@@ -234,14 +233,6 @@ export function SharedMeterForm({
                       maxLength={8}
                       onChange={(e) => setLine(i, { decompteLabel: e.target.value })}
                       placeholder={labelForIndex(i)}
-                    />
-                  </Field>
-                  <Field label="Numéro du décompteur" htmlFor={`line-number-${i}`}>
-                    <Input
-                      id={`line-number-${i}`}
-                      value={line.meterNumber}
-                      onChange={(e) => setLine(i, { meterNumber: e.target.value })}
-                      placeholder="Facultatif"
                     />
                   </Field>
                 </div>
