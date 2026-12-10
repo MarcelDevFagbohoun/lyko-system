@@ -14,8 +14,18 @@ Volumes : db_data · uploads · caddy_data · caddy_config
 
 ## 0. Préparer le VPS (LWS)
 
-Hébergeur retenu le 2026-12-10 : **LWS**, offre VPS. Datacenters en France, support francophone.
+Hébergeur retenu le 2026-12-10 : **LWS, offre VPS S** — 2 vCore Xeon 3.0 GHz, 4 Go de RAM,
+100 Go SSD NVMe, accès root, 9,99 € HT/mois. Datacenters en France, support francophone.
 Depuis Cotonou, compter 100 à 150 ms d'aller-retour — imperceptible pour de la saisie.
+
+> **Les 4 Go de RAM sont la contrainte de cette machine.** L'application au repos tient
+> largement dedans ; c'est la **construction de l'image** qui serre. Mesuré sur une machine à
+> 2 cœurs, comme le VPS S : le `next build` culmine à **3,0 Go**.
+>
+> Sur un serveur fraîchement installé, où rien d'autre ne tourne, ça passe — il reste environ
+> 700 Mo de marge. Le problème vient **aux mises à jour** (§3) : MySQL tourne déjà et occupe sa
+> part, les 4 Go sont dépassés, et le noyau tue le build sans explication claire. D'où le swap de
+> l'étape suivante, à poser une fois pour toutes dès maintenant.
 
 ### Avant tout : repartir d'un système nu
 
@@ -100,6 +110,28 @@ systemctl enable --now fail2ban
 > Travailler en root au quotidien n'est pas idéal, mais la clé SSH est ici la seule porte d'entrée :
 > la protéger sur votre poste protège le serveur. Elle n'a rien à faire sur une machine partagée.
 
+### Le swap, avant Docker
+
+4 Go de RAM sans swap, c'est une machine qui tue un process au lieu de ralentir. On lui donne
+4 Go de réserve sur disque — le disque fait 100 Go, la place ne manque pas.
+
+```bash
+fallocate -l 4G /swapfile
+chmod 600 /swapfile
+mkswap /swapfile && swapon /swapfile
+echo '/swapfile none swap sw 0 0' >> /etc/fstab      # pour qu'il survive au redémarrage
+
+# Ne s'en servir que sous pression réelle, pour ne pas ralentir MySQL au quotidien.
+sysctl -w vm.swappiness=10
+echo 'vm.swappiness=10' > /etc/sysctl.d/99-swap.conf
+
+free -h                                              # doit montrer 4,0 Gi de Swap
+```
+
+> Le swap sert de filet pendant le `next build`, pas de RAM supplémentaire au quotidien. Si
+> l'application commence à swapper en usage normal, c'est le signe qu'il faut passer à l'offre
+> au-dessus, pas ajouter du swap.
+
 ### Docker
 
 ```bash
@@ -107,10 +139,11 @@ curl -fsSL https://get.docker.com | sh
 docker compose version                # doit afficher ≥ 2.20
 ```
 
-### Le disque, à surveiller
+### Le disque : 100 Go, à surveiller
 
 Trois choses grossissent : `db_data` (lentement), `uploads` (les photos d'états des lieux, vite)
-et `backups` (vite aussi si rien ne les évacue).
+et `backups` (vite aussi si rien ne les évacue). Le seuil d'alerte raisonnable est **80 Go** :
+au-delà, il reste de la marge pour agir sans urgence.
 
 ```bash
 df -h /                                        # occupation générale
@@ -136,9 +169,12 @@ d'une erreur de manipulation ni d'un compte compromis — c'est le §4 qui prot�
   - `app.mondomaine.tld`
   - `api.mondomaine.tld`
 - Ports **80** et **443** ouverts (Let's Encrypt valide via HTTP-01 sur le 80).
-- ~2 Go RAM au repos (MySQL + 2 process Node), mais le `next build` au moment de construire
-  l'image en demande davantage : avec 4 Go ou moins, prévoir du swap. Disque : prévoir la
-  croissance de `db_data` + `uploads` + `backups` (§0).
+- ~2 Go RAM au repos (MySQL + 2 process Node). **Le `next build` monte à 3,0 Go** (mesuré sur
+  2 cœurs) : sur une machine de 4 Go, le **swap du §0 est obligatoire**.
+- Accès sortant vers `fonts.googleapis.com` **au moment du build** : `app/layout.tsx` charge la
+  police Inter via `next/font/google`, qui la télécharge pendant la construction de l'image. Sans
+  cet accès, le build s'arrête sur `Failed to fetch Inter from Google Fonts`.
+- Disque : prévoir la croissance de `db_data` + `uploads` + `backups` (§0).
 
 ## 2. Première installation
 
@@ -195,6 +231,21 @@ docker compose -f compose.prod.yml build
 docker compose -f compose.prod.yml up -d                # recrée uniquement ce qui a changé
 docker compose -f compose.prod.yml logs -f api          # vérifier les migrations
 ```
+
+> **Sur 4 Go, le `build` d'une mise à jour est le moment délicat** : contrairement à la première
+> installation, MySQL tourne déjà et occupe sa part. Si le build est tué sans message
+> (`Killed`, `exit code 137`), vérifier `dmesg -T | tail` — c'est le noyau qui a manqué de
+> mémoire. Le remède, dans l'ordre : s'assurer que le swap du §0 est bien actif (`free -h`), et
+> si ça ne suffit pas, arrêter la base le temps du build :
+>
+> ```bash
+> docker compose -f compose.prod.yml stop db api web
+> docker compose -f compose.prod.yml build
+> docker compose -f compose.prod.yml up -d
+> ```
+>
+> Quelques minutes de coupure, à faire hors heures de bureau. Les sauvegardes du §4 restent la
+> seule garantie si quelque chose se passe mal.
 
 - Les **migrations SQL** sont rejouées automatiquement au redémarrage de `api` (idempotent
   via la table `_migrations`).
