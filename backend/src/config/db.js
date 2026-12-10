@@ -49,6 +49,38 @@ function assertSafeSqlParams(params) {
     throw err;
   }
 }
+/**
+ * Une apostrophe droite dans un commentaire SQL casse la requête, en silence.
+ *
+ * `named-placeholders`, qui remplace nos `:paramètres`, lit le SQL caractère par caractère et prend
+ * toute apostrophe pour le début d'une chaîne — y compris dans un commentaire `--`. Avec un nombre
+ * impair d'apostrophes, le reste de la requête est considéré comme du texte : les paramètres qui
+ * suivent ne sont plus remplacés, et la requête compilée est tronquée.
+ *
+ * Trouvé le 2026-12-10 : un commentaire français (« n'apparaît », « jusqu'à l'archivage ») faisait
+ * échouer la liste des locataires avec une erreur de syntaxe MySQL, mais SEULEMENT pour un agent au
+ * portefeuille restreint — son `:scopeAgentId` était placé après le commentaire. Le DG, lui, ne
+ * voyait rien. Trois autres requêtes portaient la même apostrophe sans encore en souffrir.
+ *
+ * Le garde arrête la requête tout de suite, avec la ligne fautive, plutôt que de laisser MySQL
+ * répondre une erreur de syntaxe incompréhensible — ou pire, exécuter une requête amputée.
+ * Écrire « n’apparaît » avec l'apostrophe typographique suffit à régler le cas.
+ */
+function assertNoApostropheInSqlComments(sql) {
+  if (typeof sql !== 'string' || !sql.includes('--')) return;
+  for (const line of sql.split('\n')) {
+    const trimmed = line.trim();
+    if (trimmed.startsWith('--') && trimmed.includes("'")) {
+      const err = new Error(
+        "Apostrophe droite dans un commentaire SQL : elle casse le remplacement des paramètres. "
+        + `Utilisez l'apostrophe typographique (’). Ligne fautive : ${trimmed.slice(0, 120)}`,
+      );
+      err.status = 500;
+      throw err;
+    }
+  }
+}
+
 function guardQueryMethod(target) {
   for (const name of ['query', 'execute']) {
     const original = target[name];
@@ -56,6 +88,7 @@ function guardQueryMethod(target) {
     target[name] = function guarded(sql, params, ...rest) {
       try {
         assertSafeSqlParams(typeof sql === 'object' && sql !== null ? sql.values : params);
+        assertNoApostropheInSqlComments(typeof sql === 'object' && sql !== null ? sql.sql : sql);
       } catch (err) {
         return Promise.reject(err);
       }

@@ -326,7 +326,7 @@ async function getMonthTodo(tenantId, scopeAgentId, monthInput) {
                 AND NOT EXISTS (SELECT 1 FROM utility_meter_checks c
                                 WHERE c.meter_id = m.id AND c.period_month = :month)) AS checks_missing,
             -- Le filtre sur billing_owner est indispensable ici : un compteur ENREGISTRÉ est
-            -- postpayé lui aussi, mais sa facture va au locataire — l'entreprise n'a rien à saisir.
+            -- postpayé lui aussi, mais sa facture va au locataire — l’entreprise n’a rien à saisir.
             SUM(m.kind = 'compteur' AND m.billing_owner = 'entreprise' AND m.payment_mode = 'postpaye'
                 AND NOT EXISTS (SELECT 1 FROM utility_meter_invoices i
                                 WHERE i.meter_id = m.id AND i.period_month = :month AND i.doc_type = 'facture')) AS invoices_missing,

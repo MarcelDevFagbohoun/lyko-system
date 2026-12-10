@@ -4,6 +4,7 @@ import * as React from "react";
 import { ChevronRight, Table2 } from "lucide-react";
 import { ApiError } from "@/lib/api/client";
 import { useAuth } from "@/lib/auth/auth-context";
+import { RequireAuth } from "@/components/auth/require-auth";
 import { getChargeBoard, UTILITY_LABELS, type BoardLine, type ChargeBoard } from "@/lib/api/meters";
 import { cn, formatFcfa } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
@@ -24,6 +25,17 @@ const COLS = 7;
 const currentMonth = () => new Date().toISOString().slice(0, 7);
 
 export function TableauView() {
+  // Sans cette garde, un employé sans droit sur les charges atteignait quand même l'écran par
+  // l'adresse (il n'est pas dans son menu) : la requête partait, le serveur répondait 403, et
+  // l'erreur s'affichait comme une panne. Le refus se dit maintenant avant d'essayer.
+  return (
+    <RequireAuth permission="charges">
+      <Tableau />
+    </RequireAuth>
+  );
+}
+
+function Tableau() {
   const { accessToken } = useAuth();
   const [month, setMonth] = React.useState(currentMonth());
   const [data, setData] = React.useState<ChargeBoard | null>(null);

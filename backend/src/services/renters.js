@@ -365,8 +365,8 @@ async function listRenters(tenantId, scopeAgentId) {
        WHERE r.tenant_id = :tenantId
        -- Archivage manuel (migration 140, demande utilisateur 2026-11-03) : un locataire dont le
        -- DERNIER bail est terminé mais pas encore archivé (bouton « Archivé » jamais cliqué, en
-       -- attente du paiement) n'apparaît ni en « Actifs » ni en « Archives » ici — il reste visible
-       -- uniquement dans la boîte « État des lieux » (voir services/inspection.js), jusqu'à l'archivage.
+       -- attente du paiement) n’apparaît ni en « Actifs » ni en « Archives » ici — il reste visible
+       -- uniquement dans la boîte « État des lieux » (voir services/inspection.js), jusqu’à l’archivage.
        AND NOT EXISTS (
          SELECT 1 FROM leases cur
          WHERE cur.id = (SELECT MAX(l2.id) FROM leases l2 WHERE l2.renter_id = r.id)

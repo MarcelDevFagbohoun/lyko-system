@@ -69,9 +69,16 @@ function RelancesContent() {
   // route l'aurait affichée comme « aucun retard », tout aussi trompeur. La
   // section loyer/pénalités est donc simplement masquée pour un profil qui
   // n'a ni "locataires" ni "comptabilite", exactement comme la section
-  // charges se masque déjà silencieusement pour un profil sans "charges" ni
-  // "comptabilite" (liste vide, pas de tentative de requête).
-  const canSeeRentArrears = user?.role === 'dg' || user?.permissions.includes('locataires') || user?.permissions.includes('comptabilite');
+  // charges, réservée à "charges" ou "comptabilite".
+  //
+  // Correction du 2026-12-10 : la section charges se masquait bien, mais le commentaire affirmait
+  // qu'aucune requête n'était tentée — alors que le code la lançait et avalait le 403. Un agent
+  // sans droit sur les charges déclenchait donc un refus serveur à chaque visite, bruit qui finit
+  // par masquer les vrais refus dans les journaux. Les deux sections décident maintenant pareil :
+  // on ne demande que ce qu'on a le droit de lire.
+  const isDg = user?.role === 'dg';
+  const canSeeRentArrears = isDg || user?.permissions.includes('locataires') || user?.permissions.includes('comptabilite');
+  const canSeeUtilityArrears = isDg || user?.permissions.includes('charges') || user?.permissions.includes('comptabilite');
 
   React.useEffect(() => {
     if (!accessToken) return;
@@ -86,13 +93,15 @@ function RelancesContent() {
         .then((res) => setPredictive(res.alerts))
         .catch(() => setPredictive([]));
     }
-    listUtilityArrears(accessToken)
-      .then((res) => {
-        setUtilityArrears(res.arrears);
-        setUtilityTotal(res.total);
-      })
-      .catch(() => setUtilityArrears([]));
-  }, [accessToken, canSeeRentArrears]);
+    if (canSeeUtilityArrears) {
+      listUtilityArrears(accessToken)
+        .then((res) => {
+          setUtilityArrears(res.arrears);
+          setUtilityTotal(res.total);
+        })
+        .catch(() => setUtilityArrears([]));
+    }
+  }, [accessToken, canSeeRentArrears, canSeeUtilityArrears]);
 
   return (
     <div className="min-h-screen bg-canvas">

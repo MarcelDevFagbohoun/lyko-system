@@ -85,7 +85,7 @@ async function getMonthlyRecap(tenantId, scopeAgentId, monthInput, filters = {})
             (SELECT COUNT(*) FROM utility_meter_settlements s
              WHERE s.property_id = p.id AND s.period_month = :month) AS settled_meters,
             -- Encaissé : ce que les locataires ont réellement réglé sur les factures de CE mois.
-            -- C'est la seule colonne qui parle d'argent rentré ; toutes les autres parlent de papier.
+            -- C’est la seule colonne qui parle d’argent rentré ; toutes les autres parlent de papier.
             (SELECT COALESCE(SUM(pay.amount), 0) FROM utility_payments pay
              JOIN utility_charges ch ON ch.id = pay.charge_id AND ch.deleted_at IS NULL
              JOIN utility_meter_readings r ON r.charge_id = ch.id

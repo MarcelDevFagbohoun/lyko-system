@@ -43,12 +43,18 @@ export default function EspaceLayout({ children }: { children: React.ReactNode }
   // Tant que l'entreprise n'a jamais acheté d'abonnement, aucune partie de l'espace n'est accessible :
   // seul l'écran de choix et de paiement de l'offre s'affiche, sans menu.
   const [firstPlanPending, setFirstPlanPending] = React.useState<boolean | null>(null);
+  // L'abonnement ne se lit qu'avec le rôle DG : demandé pour un employé, il répond 403 — à chaque
+  // page, et à chaque changement de page. Un employé n'a de toute façon rien à décider ici : si
+  // l'abonnement expire, le serveur refuse TOUS ses appels avec un 402
+  // (`entitlements.enforceActiveSubscription`), quel que soit son rôle. L'écran n'a donc rien à
+  // vérifier de son côté.
   React.useEffect(() => {
     if (status !== "authenticated" || !accessToken) return;
+    if (user?.role !== "dg") { setFirstPlanPending(false); return; }
     fetchSubscription(accessToken)
       .then((s) => setFirstPlanPending(s.enforced && (s.status === "pending_payment" || s.status === "none")))
       .catch(() => setFirstPlanPending(false));
-  }, [status, accessToken, pathname]);
+  }, [status, accessToken, user?.role, pathname]);
 
   const onBillingPage = pathname.startsWith("/espace/abonnement");
   React.useEffect(() => {
