@@ -26,7 +26,9 @@ services:
     networks:
       - backend
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-p$$MYSQL_ROOT_PASSWORD"]
+      # MYSQL_PWD plutôt que -p… : le mot de passe reste hors de `argv`, lisible par tout
+      # utilisateur du conteneur via `ps`, et la sonde cesse de l'imprimer toutes les 10 s.
+      test: ["CMD-SHELL", "MYSQL_PWD=\"$$MYSQL_ROOT_PASSWORD\" mysqladmin ping -h localhost --silent"]
       interval: 10s
       timeout: 5s
       retries: 20

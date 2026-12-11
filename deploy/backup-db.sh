@@ -33,6 +33,7 @@ cd "$(dirname "$0")/.."
 # (une valeur avec une espace y casserait le script — voir deploy/load-env.sh).
 . ./deploy/load-env.sh
 load_env ./.env
+. ./deploy/db-exec.sh
 
 COMPOSE="docker compose -f compose.prod.yml"
 OUT_DIR="backups"
@@ -68,8 +69,7 @@ PRODUCED=()
 # ── 1. Base de données ───────────────────────────────────────────────────────
 DB_FILE="${OUT_DIR}/${DB_NAME}-${STAMP}.sql.gz"
 echo "→ Dump ${DB_NAME} → ${DB_FILE}"
-$COMPOSE exec -T db \
-  mysqldump -u root -p"${DB_ROOT_PASSWORD}" \
+db_exec mysqldump \
   --single-transaction --quick --routines --triggers --events \
   "${DB_NAME}" | gzip -c > "${DB_FILE}"
 

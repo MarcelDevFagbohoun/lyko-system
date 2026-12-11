@@ -21,6 +21,7 @@ cd "$(dirname "$0")/.."
 # (une valeur avec une espace y casserait le script — voir deploy/load-env.sh).
 . ./deploy/load-env.sh
 load_env ./.env
+. ./deploy/db-exec.sh
 
 COMPOSE="docker compose -f compose.prod.yml"
 OUT_DIR="backups"
@@ -28,7 +29,7 @@ SCRATCH_DB="${DB_NAME}_restore_test"
 PASSPHRASE="${BACKUP_PASSPHRASE:-}"
 
 fail() { echo "✖ $*" >&2; exit 1; }
-sql() { $COMPOSE exec -T db mysql -u root -p"${DB_ROOT_PASSWORD}" -N -B "$@"; }
+sql() { db_exec mysql -N -B "$@"; }
 
 # Lit $1 en clair sur la sortie standard (déchiffre si `.gpg`).
 plain() {
