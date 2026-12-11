@@ -186,9 +186,14 @@ d'une erreur de manipulation ni d'un compte compromis — c'est le §4 qui prot�
 ## 1. Prérequis sur le VPS
 
 - Docker Engine + plugin Compose v2 (`docker compose version` ≥ 2.20) — voir §0.
-- Deux enregistrements DNS **A** (et **AAAA** si IPv6) pointant sur l'IP du VPS :
-  - `app.mondomaine.tld`
-  - `api.mondomaine.tld`
+- Des enregistrements DNS **A** pointant sur l'IP du VPS pour chaque nom servi : celui de
+  `APP_DOMAIN`, celui de `API_DOMAIN`, et les variantes `www.` et `app.` que le `Caddyfile`
+  redirige vers l'adresse principale (retirez de sa première ligne celles que vous n'utilisez
+  pas, sinon Caddy réessaiera sans fin d'obtenir leur certificat).
+- **Pas d'enregistrement AAAA qui pointe ailleurs.** Un AAAA résiduel — celui que pose un
+  hébergeur mutualisé, par exemple — l'emporte sur le A chez tout visiteur en IPv6 : le site
+  paraît fonctionner pour les uns et afficher une page de parking pour les autres, ce qui est
+  long à diagnostiquer. Supprimez-le, ou faites-le pointer sur l'IPv6 du VPS.
 - Ports **80** et **443** ouverts (Let's Encrypt valide via HTTP-01 sur le 80).
 - ~2 Go RAM au repos (MySQL + 2 process Node). **Le `next build` monte à 3,0 Go** (mesuré sur
   2 cœurs) : sur une machine de 4 Go, du **swap est indispensable** — LWS en fournit 4 Go

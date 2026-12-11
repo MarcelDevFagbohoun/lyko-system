@@ -21,6 +21,18 @@
 	}
 }
 
+# Les autres façons d'écrire l'adresse mènent à l'adresse principale, en une seule redirection
+# permanente : une seule adresse dans les moteurs de recherche, un seul domaine pour les cookies de
+# session, et personne qui atterrit sur une page de parking parce qu'il a oublié un préfixe.
+#
+# Ces deux noms doivent exister dans le DNS, sinon Caddy réessaiera indéfiniment d'obtenir leur
+# certificat (l'application continue de fonctionner, mais le journal se remplit). Retirez de cette
+# ligne ceux que vous n'utilisez pas.
+www.{$APP_DOMAIN}, app.{$APP_DOMAIN} {
+	import security_headers
+	redir https://{$APP_DOMAIN}{uri} permanent
+}
+
 {$APP_DOMAIN} {
 	import security_headers
 	encode zstd gzip
