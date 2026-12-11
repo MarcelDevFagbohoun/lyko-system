@@ -238,6 +238,39 @@ curl -fsSI https://app.mondomaine.tld | grep -i strict-transport-security
 
 Puis ouvrir `https://app.mondomaine.tld` et créer le premier compte entreprise (inscription DG).
 
+> **L'inscription envoie un code de vérification par e-mail**, sans lequel le compte reste
+> inactif. Si l'envoi échoue (domaine non vérifié chez Resend, clé absente), le compte est créé
+> mais inaccessible. Vérifier : `docker compose -f compose.prod.yml logs api | grep -i resend`.
+
+### L'administrateur de la plateforme
+
+Le back-office a son propre compte, séparé de celui du cabinet : table dédiée, clé de signature
+distincte, double authentification disponible. Aucun compte n'existe au départ, et un compte DG
+n'y donne pas accès.
+
+```bash
+cd /opt/lyko-system
+docker compose -f compose.prod.yml exec api node scripts/create-platform-admin.js "Nom Prénom" admin@mondomaine.tld
+```
+
+Le mot de passe est demandé à l'écran, masqué, et confirmé. Pour un déploiement automatisé, il
+peut venir de l'entrée standard :
+
+```bash
+printf '%s' "$MDP" | docker compose -f compose.prod.yml exec -T api \
+  node scripts/create-platform-admin.js "Nom Prénom" admin@mondomaine.tld
+```
+
+> **Ne mettez jamais un mot de passe en argument de commande.** Les arguments d'un processus sont
+> lisibles par tous les utilisateurs de la machine via `ps` ; ils restent aussi dans l'historique
+> du shell. C'est la raison d'être de ces deux formes.
+
+Relancer la commande sur une adresse existante **remplace le mot de passe** et réactive le
+compte : c'est la procédure à suivre en cas d'accès perdu au back-office.
+
+Première connexion : `https://app.mondomaine.tld/<ADMIN_PATH>` (voir la fin de ce document).
+**Activer la double authentification immédiatement** — ce compte commande toute la plateforme.
+
 > **Test des certificats sans épuiser le quota Let's Encrypt** : décommenter la ligne
 > `acme_ca …staging…` dans `deploy/Caddyfile`, `up -d`, vérifier, recommenter, puis
 > `docker compose -f compose.prod.yml restart caddy` (supprimer le volume `caddy_data`
