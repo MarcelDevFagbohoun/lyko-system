@@ -89,21 +89,40 @@ function htmlToText(html) {
     .replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
 }
 
+/**
+ * Masque les secrets d'un sujet d'e-mail avant de le journaliser.
+ *
+ * Deux sujets portent un secret en clair : « 59773825 est votre code de vérification » et son
+ * équivalent pour la réinitialisation de mot de passe. Or le sujet partait tel quel dans les
+ * journaux à chaque échec d'envoi. Constaté le 2026-12-10 en production : une erreur Resend a
+ * suffi pour lire le code d'activation dans `docker compose logs` — ce qui a dépanné ce jour-là,
+ * mais signifie que quiconque accède aux journaux (l'exploitant, un prestataire, un attaquant
+ * ayant obtenu un accès partiel) pouvait activer un compte ou s'emparer d'un mot de passe sans
+ * jamais toucher à la boîte du destinataire.
+ *
+ * Masquer toute suite d'au moins quatre chiffres laisse le sujet reconnaissable pour le
+ * diagnostic — on sait quel e-mail a échoué — et fait disparaître le secret. Les montants et les
+ * dates sont masqués au passage : sans intérêt pour diagnostiquer un échec d'envoi.
+ */
+function redactSubject(subject) {
+  return typeof subject === 'string' ? subject.replace(/\d{4,}/g, '[masqué]') : subject;
+}
+
 async function sendViaResend({ to, subject, html, attachments }) {
   if (!isConfigured()) {
-    logger.warn("Resend non configuré, email non envoyé (dev/test)", { to, subject });
+    logger.warn("Resend non configuré, email non envoyé (dev/test)", { to, subject: redactSubject(subject) });
     return { sent: false };
   }
   const client = getClient();
   try {
     const result = await client.emails.send({ from: `Africa Immo Management <${config.email.fromAddress}>`, to, subject, html, text: htmlToText(html), ...(attachments?.length ? { attachments } : {}) });
     if (result?.error) {
-      logger.error("Échec de l'envoi d'email (Resend)", { to, subject, error: result.error });
+      logger.error("Échec de l'envoi d'email (Resend)", { to, subject: redactSubject(subject), error: result.error });
       return { sent: false, error: result.error };
     }
     return { sent: true };
   } catch (err) {
-    logger.error("Échec de l'envoi d'email (exception)", { to, subject, error: err.message });
+    logger.error("Échec de l'envoi d'email (exception)", { to, subject: redactSubject(subject), error: err.message });
     return { sent: false, error: err.message };
   }
 }
@@ -335,4 +354,4 @@ async function sendContactFormEmail({ to, firstName, lastName, companyName, phon
   return sendViaResend({ to, subject: safeHeader(`Contact site : ${subject} — ${fullName}`), html });
 }
 
-module.exports = { sendBillingEmail, sendSubscriptionReminderEmail, sendVerificationCodeEmail, sendWelcomeEmail, sendPasswordResetCodeEmail, sendSubscriptionActivatedEmail, sendPaymentConfirmationEmail, sendContactFormEmail, escapeHtml, safeHeader };
+module.exports = { sendBillingEmail, sendSubscriptionReminderEmail, sendVerificationCodeEmail, sendWelcomeEmail, sendPasswordResetCodeEmail, sendSubscriptionActivatedEmail, sendPaymentConfirmationEmail, sendContactFormEmail, escapeHtml, safeHeader, redactSubject };
