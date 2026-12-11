@@ -29,8 +29,10 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-# Charge DB_NAME / DB_ROOT_PASSWORD / BACKUP_* depuis le .env du dépôt.
-set -a; . ./.env; set +a
+# Charge DB_NAME / DB_ROOT_PASSWORD / BACKUP_* depuis le .env du dépôt, sans l'exécuter
+# (une valeur avec une espace y casserait le script — voir deploy/load-env.sh).
+. ./deploy/load-env.sh
+load_env ./.env
 
 COMPOSE="docker compose -f compose.prod.yml"
 OUT_DIR="backups"
