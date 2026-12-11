@@ -22,6 +22,7 @@ const { getChargeAccount, listRemittances } = require('../services/utilityRemitt
 const { getOwnerCarnet, resolveMonthWindow } = require('../services/utilityPoint');
 const { resolvePropertyScope } = require('../services/scope');
 const { hasAnyPermission } = require('../services/permissions');
+const { getOwnerMonthlyStatement } = require('../services/ownerStatement');
 const logger = require('../utils/logger');
 const { isoDate } = require('../utils/dates');
 const { requireFeature } = require('../services/entitlements');
@@ -319,6 +320,35 @@ router.post('/:id/payouts', canPayout, async (req, res, next) => {
   }
 });
 
+/**
+ * GET /api/owners/:id/statement — relevé MENSUEL (demande utilisateur du 2026-12-11).
+ *
+ * La fiche ne montrait que des cumuls depuis toujours ; à « et en novembre, il est sorti
+ * combien ? », l'application n'avait pas de réponse.
+ *
+ * Même porte que le détail financier de la fiche (`canSeeFinancials` ci-dessus) : un employé sans
+ * permission financière voit l'identité et le patrimoine, jamais les sommes. `loadOwner` d'abord,
+ * pour que l'absence de droit sur CE propriétaire réponde 404 plutôt que de révéler son existence.
+ *
+ * Le relevé n'est volontairement PAS filtré par la portée agent : amputé de quelques Biens, il
+ * afficherait un solde faux, ce qui est pire que de ne rien montrer. Le filtre est donc ici,
+ * binaire — on voit tout le relevé, ou rien.
+ */
+router.get('/:id/statement', canRead, async (req, res, next) => {
+  const id = parseId(req);
+  if (id === null) return next(new ApiError(400, 'Identifiant invalide'));
+  try {
+    const scopeAgentId = await resolvePropertyScope(req.user);
+    await owners.loadOwner(pool, req.user.tenantId, id, scopeAgentId);
+    if (!(await hasAnyPermission(req.user, 'proprietaires', 'comptabilite', 'locataires'))) {
+      return next(new ApiError(403, 'Le relevé financier de ce propriétaire ne vous est pas accessible.'));
+    }
+    res.json(await getOwnerMonthlyStatement(req.user.tenantId, id));
+  } catch (err) {
+    next(err);
+  }
+});
+
 // GET /api/owners/:id/deposit-transfers — cautions détenues (par bail et par type) et historique des reversements.
 router.get('/:id/deposit-transfers', canRead, async (req, res, next) => {
   const id = parseId(req);
@@ -478,9 +508,13 @@ router.get('/:id/statement.pdf', canReadDocs, requireFeature('owner_portal'), as
     const { fromMonth, toMonth } = resolveMonthWindow();
     const charges = await getOwnerCarnet(req.user.tenantId, id, { fromMonth, toMonth, scopeAgentId });
 
-    const [positions, transferRows] = await Promise.all([
+    const [positions, transferRows, monthly] = await Promise.all([
       depositTransfers.getDepositPositions(req.user.tenantId, id),
       depositTransfers.listTransfers(req.user.tenantId, id, { limit: 24 }),
+      // Le relevé mois par mois n'est joint que si le lecteur a le droit de voir les sommes :
+      // le PDF suit la même règle que la fiche à l'écran, sinon il devient la porte dérobée.
+      hasAnyPermission(req.user, 'proprietaires', 'comptabilite', 'locataires')
+        .then((ok) => (ok ? getOwnerMonthlyStatement(req.user.tenantId, id) : null)),
     ]);
 
     streamOwnerStatementPdf(res, {
@@ -497,6 +531,7 @@ router.get('/:id/statement.pdf', canReadDocs, requireFeature('owner_portal'), as
         currentRenter: u.renter_first_name ? `${u.renter_first_name} ${u.renter_last_name}` : null,
       })),
       depositTransfers: { withOwner: positions.withOwnerTotal, rows: transferRows },
+      monthly,
       payouts: payoutRows.map((p) => ({
         amount: Number(p.amount),
         periodLabel: p.period_label,

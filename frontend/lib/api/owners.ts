@@ -328,3 +328,41 @@ export function generateOwnerPortalLink(accessToken: string, ownerId: number) {
     accessToken,
   });
 }
+
+/**
+ * Relevé MENSUEL du propriétaire (demande utilisateur du 2026-12-11). La fiche n'affichait que des
+ * cumuls depuis toujours : à « et en novembre, il est sorti combien ? », l'application n'avait pas
+ * de réponse.
+ *
+ * Deux soldes par ligne, et ils répondent à deux questions différentes — l'utilisateur a demandé
+ * les deux : `monthRemaining` (« ce mois-ci, reste-t-il à lui verser ? ») et `balance` (« au total,
+ * que détenons-nous pour lui ? », arriérés compris). Le `balance` de la première ligne est, au
+ * franc près, le « Détenu actuellement » du compte séquestre — un test du serveur le verrouille.
+ */
+export type OwnerStatementMonth = {
+  ym: string;
+  label: string;
+  rent: number;
+  openingDebt: number;
+  prorata: number;
+  chargeCredits: number;
+  expenses: number;
+  commission: number;
+  collected: number;
+  ownerShare: number;
+  paidOut: number;
+  monthRemaining: number;
+  balance: number;
+};
+
+export type OwnerStatement = {
+  months: OwnerStatementMonth[];
+  totals: Omit<OwnerStatementMonth, "ym" | "label" | "monthRemaining" | "balance">;
+  balance: number;
+  /** Faux quand la commission n'est prélevée qu'au reversement : elle n'est alors pas déduite des lignes. */
+  commissionAtCollection: boolean;
+};
+
+export function fetchOwnerStatement(accessToken: string, ownerId: number) {
+  return apiFetch<OwnerStatement>(`/api/owners/${ownerId}/statement`, { accessToken });
+}

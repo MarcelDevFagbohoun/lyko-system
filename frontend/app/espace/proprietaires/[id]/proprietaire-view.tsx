@@ -61,6 +61,7 @@ import { FedapayNotice, useFedapayEnabled } from "@/components/payments/fedapay-
 import { useCan } from "@/lib/auth/use-can";
 import { CommissionCard } from "./sections/commission-card";
 import { EscrowBalanceCard, RestrictedFinancialsNotice } from "./sections/escrow-card";
+import { MonthlyStatementCard } from "./sections/monthly-statement-card";
 import { MandateCard } from "./sections/mandate-card";
 import { EditOwnerForm, PortalLinkCard } from "./sections/owner-cards";
 import { UNIT_STATUS_BADGE } from "./sections/shared";
@@ -337,6 +338,11 @@ function ProprietaireContent() {
         ) : (
           <RestrictedFinancialsNotice />
         )}
+
+        {/* Juste sous le séquestre : le cumul d'abord, puis son détail mois par mois. Le solde de la
+            première ligne du relevé est celui de la carte ci-dessus — on lit le total, puis d'où il
+            vient. */}
+        {canSeeFinancials && <MonthlyStatementCard ownerId={owner.id} accessToken={accessToken} />}
 
         <Card tone="slate" accent>
           <CardContent className="pt-5">

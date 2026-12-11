@@ -2113,7 +2113,7 @@ function drawChargesStatementSection(doc, charges, y) {
  * données en libellés à droite, bloc d'identité, tableaux avec ligne
  * totale mise en évidence, plutôt que des paragraphes/listes libres.
  */
-function streamOwnerStatementPdf(res, { tenant, owner, units, payouts, charges = null, depositTransfers = null, verificationCode }) {
+function streamOwnerStatementPdf(res, { tenant, owner, units, payouts, charges = null, depositTransfers = null, monthly = null, verificationCode }) {
   const doc = new PDFDocument({ size: 'A4', margins: PAGE_MARGINS, bufferPages: true });
   res.setHeader('Content-Type', 'application/pdf');
   res.setHeader('Content-Disposition', `inline; filename="releve-${owner.name.replace(/\s+/g, '-')}.pdf"`);
@@ -2201,6 +2201,94 @@ function streamOwnerStatementPdf(res, { tenant, owner, units, payouts, charges =
     .fillColor(PRIMARY)
     .text(formatFcfa(occupiedRent), 275, y + 9, { width: 255, align: 'right' });
   y += totalBoxHeight + 30;
+
+  // --- Tableau : relevé mois par mois ---
+  //
+  // Demande du 2026-12-11 : « les sorties pour chaque mois, ce qui reste, les dépenses, les
+  // versements ». Le relevé ne portait jusqu'ici que des cumuls ; un propriétaire qui demandait
+  // « et en novembre ? » n'avait rien à lire. Placé AVANT l'historique des versements : on montre
+  // d'abord le compte du mois, les versements n'en sont qu'une ligne.
+  //
+  // Montants sans le suffixe « FCFA », annoncé une fois en tête de section : huit colonnes sur une
+  // A4 ne laissent pas la place de le répéter à chaque cellule.
+  if (monthly && monthly.months.length > 0) {
+    if (y > 620) {
+      doc.addPage();
+      y = 50;
+    }
+    doc.font(FONT_SANS_BOLD).fontSize(12).fillColor(INK).text('Relevé mois par mois', 50, y);
+    y = doc.y + 3;
+    doc
+      .font(FONT_SANS)
+      .fontSize(8)
+      .fillColor(MUTED)
+      .text(
+        monthly.commissionAtCollection
+          ? 'Montants en FCFA. La commission est déduite de « lui revient ».'
+          : 'Montants en FCFA. La commission est prélevée au reversement : elle n\'est pas déduite ci-dessous.',
+        50, y, { width: 495 },
+      );
+    y = doc.y + 10;
+
+    const mc = [
+      { key: 'label', head: 'MOIS', x: 50, width: 62, align: 'left' },
+      { key: 'collected', head: 'ENCAISSÉ', x: 112, width: 64, align: 'right' },
+      { key: 'expenses', head: 'DÉPENSES', x: 176, width: 60, align: 'right' },
+      { key: 'commission', head: 'COMMISSION', x: 236, width: 66, align: 'right' },
+      { key: 'ownerShare', head: 'LUI REVIENT', x: 302, width: 66, align: 'right' },
+      { key: 'paidOut', head: 'VERSÉ', x: 368, width: 58, align: 'right' },
+      { key: 'monthRemaining', head: 'RESTE', x: 426, width: 58, align: 'right' },
+      { key: 'balance', head: 'SOLDE', x: 484, width: 61, align: 'right' },
+    ];
+    const nombre = (n) => formatFcfa(n).replace(' FCFA', '');
+
+    const têteTableau = () => {
+      doc.font(FONT_SANS_BOLD).fontSize(7.5).fillColor(MUTED);
+      for (const c of mc) doc.text(c.head, c.x, y, { width: c.width, align: c.align, characterSpacing: 0.3 });
+      y += 13;
+      doc.moveTo(50, y).lineTo(545, y).strokeColor(BORDER_STRONG).lineWidth(1).stroke();
+      y += 9;
+    };
+    têteTableau();
+
+    for (const m of monthly.months) {
+      if (y > 720) {
+        doc.addPage();
+        y = 50;
+        têteTableau();
+      }
+      doc.font(FONT_SANS_BOLD).fontSize(8.5).fillColor(INK).text(m.label, 50, y, { width: 62 });
+      const cells = [
+        [mc[1], nombre(m.collected), INK],
+        [mc[2], m.expenses > 0 ? `-${nombre(m.expenses)}` : '—', MUTED],
+        [mc[3], m.commission > 0 ? `${monthly.commissionAtCollection ? '-' : ''}${nombre(m.commission)}` : '—', MUTED],
+        [mc[4], nombre(m.ownerShare), INK],
+        [mc[5], m.paidOut > 0 ? `-${nombre(m.paidOut)}` : '—', MUTED],
+        [mc[6], nombre(m.monthRemaining), INK],
+        [mc[7], nombre(m.balance), INK],
+      ];
+      for (const [c, txt, color] of cells) {
+        doc.font(FONT_MONO).fontSize(8.5).fillColor(color).text(txt, c.x, y, { width: c.width, align: 'right' });
+      }
+      y += 16;
+    }
+
+    doc.moveTo(50, y).lineTo(545, y).strokeColor(BORDER_STRONG).lineWidth(1).stroke();
+    y += 8;
+    doc.font(FONT_SANS_BOLD).fontSize(8.5).fillColor(INK).text('Total', 50, y, { width: 62 });
+    const totaux = [
+      [mc[1], nombre(monthly.totals.collected)],
+      [mc[2], monthly.totals.expenses > 0 ? `-${nombre(monthly.totals.expenses)}` : '—'],
+      [mc[3], monthly.totals.commission > 0 ? nombre(monthly.totals.commission) : '—'],
+      [mc[4], nombre(monthly.totals.ownerShare)],
+      [mc[5], monthly.totals.paidOut > 0 ? `-${nombre(monthly.totals.paidOut)}` : '—'],
+      [mc[7], nombre(monthly.balance)],
+    ];
+    for (const [c, txt] of totaux) {
+      doc.font(FONT_MONO_BOLD).fontSize(8.5).fillColor(INK).text(txt, c.x, y, { width: c.width, align: 'right' });
+    }
+    y += 26;
+  }
 
   // --- Tableau : historique des versements ---
   if (y > 680) {
