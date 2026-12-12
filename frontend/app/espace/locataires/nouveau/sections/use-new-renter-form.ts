@@ -133,7 +133,17 @@ export function useNewRenterForm(tenantKind: "nouveau" | "ancien") {
     // son mode de paiement non plus, sinon un réglage par défaut de l'entreprise (defaultEntryProration
     // = "prorata") bloque silencieusement l'enregistrement sans que l'agent puisse voir ni remplir ce
     // champ devenu invisible (bug signalé par l'utilisateur, 2026-11-12).
-    if (tenantKind !== "ancien" && form.entryProration === "prorata" && prorataPreview.amount > 0 && !form.entryProrataPaymentMethod) {
+    // Montant réellement facturé : le montant saisi s'il y en a un, sinon le calcul du serveur.
+    const prorataFacturé = form.entryProrataAmount !== "" ? Number(form.entryProrataAmount) : prorataPreview.amount;
+    if (tenantKind !== "ancien" && form.entryProration === "prorata" && form.entryProrataAmount !== "") {
+      if (!Number.isInteger(prorataFacturé) || prorataFacturé < 0) {
+        e.entryProrataAmount = "Entrez un montant entier en francs, ou laissez vide pour le montant calculé.";
+      } else if (prorataFacturé > Number(form.monthlyRent || 0) * 2) {
+        // Même garde-fou que le serveur : un zéro de trop gonflerait la recette du propriétaire.
+        e.entryProrataAmount = "Ce montant dépasse le double du loyer mensuel. Vérifiez la saisie.";
+      }
+    }
+    if (tenantKind !== "ancien" && form.entryProration === "prorata" && prorataFacturé > 0 && !form.entryProrataPaymentMethod) {
       e.entryProrataPaymentMethod = "Comment le prorata d'entrée a-t-il été reçu ?";
     }
     const rentDueError = validateRentDue(rhythm, form.rentDueDay);
@@ -185,7 +195,7 @@ export function useNewRenterForm(tenantKind: "nouveau" | "ancien") {
     setTouched({
       firstName: true, lastName: true, phone: true, email: true,
       monthlyRent: true, depositAmount: true, depositPaymentMethod: true, rentDueDay: true, startDate: true,
-      openingDebtAmount: true, openingDebtItems: true, entryFeeAmount: true, entryFeePaymentMethod: true, entryProrataPaymentMethod: true,
+      openingDebtAmount: true, openingDebtItems: true, entryFeeAmount: true, entryFeePaymentMethod: true, entryProrataPaymentMethod: true, entryProrataAmount: true,
     });
     setAdditionalDepositsTouched(Object.fromEntries(enabledAdditionalDepositTypes.map((t) => [t.key, true])));
     if (!isValid || !accessToken || !selectedUnit) return;
@@ -227,12 +237,21 @@ export function useNewRenterForm(tenantKind: "nouveau" | "ancien") {
         // mois, il occupait déjà le logement. Le bloc est déjà masqué pour ce cas (ProrataBlock),
         // mais on sécurise aussi l'envoi lui-même (demande utilisateur, 2026-11-12).
         entryProration: tenantKind === "ancien" ? "aucun" : form.entryProration,
+        // Montant du prorata saisi à la main (2026-12-12) : envoyé UNIQUEMENT s'il a été
+        // modifié. Laissé vide, le serveur applique son propre calcul — c'est lui qui fait foi
+        // par défaut, et il n'a jamais besoin que le navigateur le lui dise.
+        entryProrataAmount:
+          tenantKind !== "ancien" && form.entryProration === "prorata" && form.entryProrataAmount !== ""
+            ? Number(form.entryProrataAmount)
+            : undefined,
         entryProrataPaymentMethod:
-          tenantKind !== "ancien" && form.entryProration === "prorata" && prorataPreview.amount > 0
+          tenantKind !== "ancien" && form.entryProration === "prorata"
+          && (form.entryProrataAmount !== "" ? Number(form.entryProrataAmount) : prorataPreview.amount) > 0
             ? (form.entryProrataPaymentMethod as PaymentMethod)
             : undefined,
         entryProrataPaidAt:
-          tenantKind !== "ancien" && form.entryProration === "prorata" && prorataPreview.amount > 0
+          tenantKind !== "ancien" && form.entryProration === "prorata"
+          && (form.entryProrataAmount !== "" ? Number(form.entryProrataAmount) : prorataPreview.amount) > 0
             ? form.entryProrataPaidAt
             : undefined,
         additionalDeposits: Object.fromEntries(

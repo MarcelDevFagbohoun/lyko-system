@@ -122,12 +122,24 @@ function requireEntryFeeMethodWhenPositive(data, ctx) {
   }
 }
 
-// Prorata d'entrée (étape 42) : SEUL le choix de politique vient du client — le montant et le nombre
-// de jours sont TOUJOURS recalculés par le serveur (`computeEntryProrata`, à partir de `monthlyRent`/
-// `startDate`/`rentDueDay` déjà soumis dans la même requête), jamais transmis ni fait confiance côté
-// client. `entryProration` omis → retombe sur le réglage par défaut de l'entreprise (voir la route).
+// Prorata d'entrée (étape 42) : le serveur calcule TOUJOURS le montant de référence lui-même
+// (`computeEntryProrata`, à partir de `monthlyRent`/`startDate`/`rentDueDay` déjà soumis dans la
+// même requête) — il n'a jamais besoin que le client le lui dise, et ne lui ferait pas confiance.
+// `entryProration` omis → retombe sur le réglage par défaut de l'entreprise (voir la route).
+//
+// `entryProrataAmount` (demande utilisateur du 2026-12-12) permet de REMPLACER ce montant par celui
+// réellement convenu avec le locataire : la règle des 30 jours ne correspond pas toujours à
+// l'accord passé. Le calcul du serveur est conservé à côté (`entry_prorata_computed_amount`), pour
+// qu'on puisse toujours dire d'où vient l'écart. Modifiable à la création du bail UNIQUEMENT :
+// au-delà, le prorata est entré dans la recette du propriétaire et dans l'assiette de commission,
+// et le changer rétroactivement fausserait des relevés déjà remis.
 const entryProrationFields = {
   entryProration: z.enum(['aucun', 'prorata'], { errorMap: () => ({ message: "Choix du prorata d'entrée invalide" }) }).optional(),
+  entryProrataAmount: z.coerce
+    .number({ invalid_type_error: "Le montant du prorata d'entrée doit être un nombre" })
+    .int("Le montant du prorata d'entrée doit être un nombre entier de francs")
+    .min(0, "Le montant du prorata d'entrée ne peut pas être négatif")
+    .optional(),
   entryProrataPaymentMethod: z.enum(PAYMENT_METHODS, { errorMap: () => ({ message: "Mode de règlement du prorata d'entrée invalide" }) }).optional(),
   entryProrataPaidAt: dateSchema.optional(),
 };

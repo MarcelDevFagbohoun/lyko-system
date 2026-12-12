@@ -27,7 +27,8 @@ const LEASE_UNIT_PROPERTY_SELECT = `
   l.id AS lease_id, l.monthly_rent AS lease_monthly_rent, l.deposit_amount, l.deposit_refundable,
   l.deposit_status, l.opening_debt_amount, l.up_to_date_at_onboarding,
   l.entry_fee_amount, l.entry_fee_received_at, l.entry_fee_received_method,
-  l.entry_proration, l.entry_prorata_amount, l.entry_prorata_days, l.entry_prorata_due_date,
+  l.entry_proration, l.entry_prorata_amount, l.entry_prorata_computed_amount, l.entry_prorata_overridden,
+  l.entry_prorata_days, l.entry_prorata_due_date,
   l.entry_prorata_received_at, l.entry_prorata_received_method,
   l.rent_due_day, l.rent_due_offset_days, l.rent_timing, l.start_date, l.end_date, l.status AS lease_status,
   l.created_at AS lease_created_at,
@@ -558,7 +559,35 @@ async function prepareLeaseTerms(conn, tenantId, unit, data) {
   const prorata = isCalendaireLease
     ? computeEntryProrata({ startDate: data.startDate, monthlyRent: rent, rentDueDay: data.rentDueDay })
     : { days: 0, amount: 0, dueDate: data.startDate };
-  const entryProrataAmount = entryProration === 'prorata' && isCalendaireLease ? prorata.amount : 0;
+  const computedProrataAmount = entryProration === 'prorata' && isCalendaireLease ? prorata.amount : 0;
+
+  // Prorata saisi à la main (demande utilisateur du 2026-12-12). La règle des 30 jours ne traduit
+  // pas toujours ce qui a été convenu : décompte sur les jours réels du mois, arrangement à
+  // l'amiable, geste commercial. Le montant du serveur reste proposé et conservé ; celui-ci le
+  // remplace quand il est fourni.
+  //
+  // Un montant saisi alors que le bail est SANS prorata est refusé plutôt qu'ignoré : escamoter
+  // silencieusement une somme d'argent serait le pire des deux comportements, et c'est typiquement
+  // une erreur de colonnes dans un import Excel.
+  let entryProrataAmount = computedProrataAmount;
+  let prorataOverridden = false;
+  if (data.entryProrataAmount !== undefined && data.entryProrataAmount !== null) {
+    if (entryProration !== 'prorata' || !isCalendaireLease) {
+      throw new ApiError(400, "Un montant de prorata a été saisi alors que ce bail n'en comporte pas.");
+    }
+    // Garde-fou : un prorata est par construction une fraction de mois. Le double du loyer laisse
+    // la marge d'un mois de 31 jours tout en arrêtant la faute de frappe (un zéro de trop), qui
+    // gonflerait la recette du propriétaire et l'assiette de commission sans que rien ne le signale.
+    const plafond = Math.round(rent * 2);
+    if (data.entryProrataAmount > plafond) {
+      throw new ApiError(
+        400,
+        `Le prorata d'entrée saisi (${data.entryProrataAmount}) dépasse le double du loyer mensuel. Vérifiez le montant.`,
+      );
+    }
+    entryProrataAmount = Math.round(data.entryProrataAmount);
+    prorataOverridden = entryProrataAmount !== computedProrataAmount;
+  }
 
   // Double encaissement du même loyer (bug signalé par l'utilisateur le 2026-11-13) : un mois déjà
   // réclamé par le suivi normal des loyers ne peut pas être EN PLUS un impayé à l'entrée de type
@@ -594,7 +623,10 @@ async function prepareLeaseTerms(conn, tenantId, unit, data) {
     }),
   );
 
-  return { rent, rentTiming, isCalendaireLease, entryProration, prorata, entryProrataAmount };
+  return {
+    rent, rentTiming, isCalendaireLease, entryProration, prorata,
+    entryProrataAmount, computedProrataAmount, prorataOverridden,
+  };
 }
 
 /**
@@ -603,7 +635,10 @@ async function prepareLeaseTerms(conn, tenantId, unit, data) {
  * annonce marketplace. Renvoie ce dont la route a besoin pour répondre (+ photos à supprimer après commit).
  */
 async function insertLeaseWithEntries(conn, { tenantId, userId, renterId, renterName, data, terms }) {
-  const { rent, rentTiming, isCalendaireLease, entryProration, prorata, entryProrataAmount } = terms;
+  const {
+    rent, rentTiming, isCalendaireLease, entryProration, prorata,
+    entryProrataAmount, computedProrataAmount, prorataOverridden,
+  } = terms;
 
   // Détail des impayés à l'entrée par type + mois (demande utilisateur, 2026-11-12) : quand fourni, le
   // total écrit sur `leases.opening_debt_amount` est TOUJOURS recalculé ici, côté serveur, comme la
@@ -628,8 +663,8 @@ async function insertLeaseWithEntries(conn, { tenantId, userId, renterId, renter
   }
 
   const [leaseResult] = await conn.query(
-    `INSERT INTO leases (tenant_id, unit_id, renter_id, monthly_rent, deposit_amount, deposit_refundable, rent_due_day, rent_due_offset_days, rent_timing, start_date, created_by, opening_debt_amount, up_to_date_at_onboarding, entry_fee_amount, entry_proration, entry_prorata_amount, entry_prorata_days, entry_prorata_due_date)
-       VALUES (:tenantId, :unitId, :renterId, :rent, :deposit, :depositRefundable, :dueDay, :dueOffsetDays, :rentTiming, :startDate, :createdBy, :openingDebtAmount, :upToDate, :entryFeeAmount, :entryProration, :entryProrataAmount, :entryProrataDays, :entryProrataDueDate)`,
+    `INSERT INTO leases (tenant_id, unit_id, renter_id, monthly_rent, deposit_amount, deposit_refundable, rent_due_day, rent_due_offset_days, rent_timing, start_date, created_by, opening_debt_amount, up_to_date_at_onboarding, entry_fee_amount, entry_proration, entry_prorata_amount, entry_prorata_computed_amount, entry_prorata_overridden, entry_prorata_days, entry_prorata_due_date)
+       VALUES (:tenantId, :unitId, :renterId, :rent, :deposit, :depositRefundable, :dueDay, :dueOffsetDays, :rentTiming, :startDate, :createdBy, :openingDebtAmount, :upToDate, :entryFeeAmount, :entryProration, :entryProrataAmount, :computedProrataAmount, :prorataOverridden, :entryProrataDays, :entryProrataDueDate)`,
     {
       tenantId,
       unitId: data.unitId,
@@ -647,6 +682,8 @@ async function insertLeaseWithEntries(conn, { tenantId, userId, renterId, renter
       entryFeeAmount: data.entryFeeAmount,
       entryProration,
       entryProrataAmount,
+      computedProrataAmount,
+      prorataOverridden: prorataOverridden ? 1 : 0,
       entryProrataDays: prorata.days,
       entryProrataDueDate: prorata.dueDate,
     },

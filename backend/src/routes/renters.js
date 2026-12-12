@@ -93,6 +93,11 @@ function toPublicLease(row) {
     // frais d'agence ci-dessus (100 % cabinet).
     entryProration: row.entry_proration ?? 'aucun',
     entryProrataAmount: Number(row.entry_prorata_amount ?? 0),
+    // Ce que la formule du serveur avait proposé, et si quelqu'un l'a remplacé (2026-12-12). La
+    // fiche affiche les deux : devant un propriétaire qui trouve le prorata faible ou un locataire
+    // qui le trouve élevé, « calculé 16 667, retenu 15 000 » tranche la discussion.
+    entryProrataComputedAmount: Number(row.entry_prorata_computed_amount ?? 0),
+    entryProrataOverridden: !!row.entry_prorata_overridden,
     entryProrataDays: row.entry_prorata_days ?? null,
     entryProrataDueDate: row.entry_prorata_due_date ? isoDate(row.entry_prorata_due_date) : null,
     entryProrataReceivedAt: row.entry_prorata_received_at ? isoDate(row.entry_prorata_received_at) : null,

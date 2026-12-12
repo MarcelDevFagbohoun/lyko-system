@@ -291,6 +291,32 @@ export function LeaseCard({
           />
         </div>
 
+        {/* Prorata d'entrée (affiché depuis le 2026-12-12). Il n'apparaissait nulle part sur la
+            fiche du locataire alors qu'il lui a été facturé à la signature et qu'il entre dans la
+            recette du propriétaire. Quand le montant calculé a été remplacé, les deux sont montrés :
+            six mois plus tard, devant un propriétaire qui trouve le prorata faible ou un locataire
+            qui le trouve élevé, « calculé 25 000, retenu 15 000 » tranche la discussion. */}
+        {lease.entryProration === "prorata" && (
+          <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 rounded-lg border border-border bg-surface-muted px-3 py-2.5">
+            <span className="font-label-sm text-ink">
+              Prorata d&apos;entrée
+              {lease.entryProrataDays ? (
+                <span className="font-normal text-ink-muted"> · {lease.entryProrataDays} jour{lease.entryProrataDays > 1 ? "s" : ""}</span>
+              ) : null}
+            </span>
+            <span className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+              <span className="tabular font-currency-table text-body-sm text-ink">
+                {formatFcfa(lease.entryProrataAmount)}
+              </span>
+              {lease.entryProrataOverridden && (
+                <span className="text-body-xs text-ink-muted">
+                  montant convenu · calculé {formatFcfa(lease.entryProrataComputedAmount)}
+                </span>
+              )}
+            </span>
+          </div>
+        )}
+
         {lease.rentStrip && (
           <div className="flex flex-col gap-3 rounded-xl border border-border bg-surface p-4 shadow-sm sm:p-5">
             <div className="flex items-center gap-2">

@@ -38,6 +38,8 @@ export type FormState = {
   entryFeePaymentMethod: string;
   entryFeePaidAt: string;
   entryProration: "aucun" | "prorata";
+  /** Montant du prorata saisi à la main. Vide = on garde le calcul du serveur (2026-12-12). */
+  entryProrataAmount: string;
   entryProrataPaymentMethod: string;
   entryProrataPaidAt: string;
   additionalDeposits: Record<AdditionalDepositType, { amount: string; paymentMethod: string; paidAt: string; refundable: boolean }>;
@@ -66,6 +68,7 @@ export const INITIAL: FormState = {
   entryFeePaymentMethod: "",
   entryFeePaidAt: todayIso(),
   entryProration: "aucun",
+  entryProrataAmount: "",
   entryProrataPaymentMethod: "",
   entryProrataPaidAt: todayIso(),
   additionalDeposits: {

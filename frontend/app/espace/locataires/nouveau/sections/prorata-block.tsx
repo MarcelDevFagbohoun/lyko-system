@@ -11,6 +11,9 @@ export function ProrataBlock({ form, set, touched, setTouched, errors, isCalenda
   // un prorata de premier mois — il occupait déjà le logement avant Africa Immo Management
   // (demande utilisateur, 2026-11-12).
   if (isHistoricalStartDate) return null;
+  // Montant réellement facturé : celui saisi s'il y en a un, sinon le calcul du serveur. C'est lui
+  // qui décide si le mode de règlement est demandé — un prorata offert (0) n'a rien à encaisser.
+  const montantFacturé = form.entryProrataAmount !== "" ? Number(form.entryProrataAmount) : prorataPreview.amount;
   return (
     <>
           {/* Prorata d'entrée (étape 42) : calendaire uniquement (hypothèse "jour du mois",
@@ -55,6 +58,56 @@ export function ProrataBlock({ form, set, touched, setTouched, errors, isCalenda
                   </span>
                 </label>
               </div>
+
+              {/* Montant modifiable (demande utilisateur du 2026-12-12). La règle des 30 jours ne
+                  traduit pas toujours l'accord passé avec le locataire : décompte sur les jours
+                  réels du mois, arrangement à l'amiable, geste commercial. Le calcul reste proposé
+                  et conservé en base ; ce champ ne fait que le remplacer.
+
+                  Modifiable ICI seulement : une fois le bail créé, le prorata est entré dans la
+                  recette du propriétaire et dans l'assiette de commission du cabinet. */}
+              {form.entryProration === "prorata" && (
+                <div className="flex flex-col gap-1.5 rounded-lg border border-border bg-surface p-3">
+                  <Field
+                    label="Montant à facturer"
+                    htmlFor="entryProrataAmount"
+                    error={touched.entryProrataAmount ? errors.entryProrataAmount : undefined}
+                  >
+                    <Input
+                      id="entryProrataAmount"
+                      type="number"
+                      inputMode="numeric"
+                      min={0}
+                      step={1}
+                      placeholder={String(prorataPreview.amount)}
+                      value={form.entryProrataAmount}
+                      onChange={(e) => set("entryProrataAmount", e.target.value)}
+                      onBlur={() => setTouched((t) => ({ ...t, entryProrataAmount: true }))}
+                    />
+                  </Field>
+                  {form.entryProrataAmount === "" ? (
+                    <p className="text-body-xs text-ink-muted">
+                      Laissé vide, c&apos;est le montant calculé qui s&apos;applique :{" "}
+                      {formatFcfa(prorataPreview.amount)}. Saisissez un montant pour facturer ce qui a
+                      réellement été convenu.
+                    </p>
+                  ) : (
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-body-xs text-ink-muted">
+                        Calculé : {formatFcfa(prorataPreview.amount)}. Les deux montants sont conservés
+                        sur la fiche du bail.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => set("entryProrataAmount", "")}
+                        className="text-body-xs text-primary underline underline-offset-2"
+                      >
+                        Revenir au montant calculé
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
               {!isHistoricalStartDate && (
                 <label htmlFor="upToDateAtOnboarding" className="flex items-start gap-2.5 text-body-xs text-ink-muted">
                   <input
@@ -74,7 +127,7 @@ export function ProrataBlock({ form, set, touched, setTouched, errors, isCalenda
                   </span>
                 </label>
               )}
-              {form.entryProration === "prorata" && prorataPreview.amount > 0 && (
+              {form.entryProration === "prorata" && montantFacturé > 0 && (
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <Field
                     label="Prorata reçu par"

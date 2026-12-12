@@ -315,6 +315,9 @@ export type Lease = {
   entryFeeReceivedMethod: PaymentMethod | null;
   /** Prorata d'entrée (étape 42) — appartient au propriétaire (compte séquestre), distinct des frais d'agence ci-dessus (100 % cabinet). */
   entryProration: "aucun" | "prorata";
+  /** Ce que la formule du serveur avait proposé, et si quelqu'un l'a remplacé (2026-12-12). */
+  entryProrataComputedAmount: number;
+  entryProrataOverridden: boolean;
   entryProrataAmount: number;
   entryProrataDays: number | null;
   entryProrataDueDate: string | null;
@@ -450,6 +453,8 @@ export type CreateRenterInput = {
    * est toujours recalculé par le serveur à partir de `startDate`/`monthlyRent`/`rentDueDay`.
    */
   entryProration?: "aucun" | "prorata";
+  /** Remplace le prorata calculé par le montant convenu. Omis → le serveur applique son calcul. */
+  entryProrataAmount?: number;
   // Requis côté serveur seulement si le prorata calculé est > 0 (voir routes/renters.js `recordEntryProrataReceived`).
   entryProrataPaymentMethod?: PaymentMethod;
   entryProrataPaidAt?: string;
