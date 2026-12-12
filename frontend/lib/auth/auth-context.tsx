@@ -2,6 +2,12 @@
 
 import * as React from "react";
 import { apiFetch, ApiError } from "@/lib/api/client";
+import {
+  saveOfflineSession,
+  loadOfflineSession,
+  clearOfflineSession,
+  isNetworkFailure,
+} from "@/lib/offline/session";
 
 export type AuthUser = {
   id: number;
@@ -65,6 +71,13 @@ type AuthState = {
   tenant: AuthTenant | null;
   accessToken: string | null;
   status: AuthStatus;
+  /**
+   * Session restaurée depuis l'appareil parce que le réseau était injoignable au démarrage
+   * (2026-12-12). L'identité est connue, mais il n'y a PAS de jeton : les lectures viennent du
+   * cache, les écritures vont dans la file. Permet d'afficher un bandeau honnête plutôt que de
+   * laisser croire que tout est normal.
+   */
+  offline: boolean;
 };
 
 type AuthContextValue = AuthState & {
@@ -90,7 +103,7 @@ type AuthContextValue = AuthState & {
 
 const AuthContext = React.createContext<AuthContextValue | null>(null);
 
-const INITIAL_STATE: AuthState = { user: null, tenant: null, accessToken: null, status: "loading" };
+const INITIAL_STATE: AuthState = { user: null, tenant: null, accessToken: null, status: "loading", offline: false };
 
 /**
  * Session d'authentification (étapes 2 et 3). L'access token vit en mémoire
@@ -115,10 +128,33 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           accessToken,
         });
         if (!cancelled) {
-          setState({ user: me.user, tenant: me.tenant, accessToken, status: "authenticated" });
+          setState({ user: me.user, tenant: me.tenant, accessToken, status: "authenticated", offline: false });
+          saveOfflineSession(me.user, me.tenant);
         }
-      } catch {
-        if (!cancelled) setState({ user: null, tenant: null, accessToken: null, status: "unauthenticated" });
+      } catch (err) {
+        // Réseau injoignable : on repart de l'identité mémorisée plutôt que d'expulser
+        // l'utilisateur vers une page de connexion qui, elle, exige le réseau (2026-12-12).
+        // Un REFUS du serveur (401, session révoquée) passe ici avec un statut HTTP et doit
+        // continuer à déconnecter : « je ne peux pas vérifier » n'est pas « j'ai vérifié, c'est
+        // non ».
+        if (isNetworkFailure(err)) {
+          const mémorisée = loadOfflineSession<AuthUser, AuthTenant>();
+          if (mémorisée && !cancelled) {
+            setState({
+              user: mémorisée.user,
+              tenant: mémorisée.tenant,
+              accessToken: null,
+              status: "authenticated",
+              offline: true,
+            });
+            return;
+          }
+        } else {
+          clearOfflineSession();
+        }
+        if (!cancelled) {
+          setState({ user: null, tenant: null, accessToken: null, status: "unauthenticated", offline: false });
+        }
       }
     }
 
@@ -149,14 +185,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       refreshing = true;
       try {
         const { accessToken } = await apiFetch<{ accessToken: string }>("/api/auth/refresh", { method: "POST" });
-        if (!cancelled) setState((s) => (s.status === "authenticated" ? { ...s, accessToken } : s));
+        // `offline: false` : le réseau est revenu, la session redevient pleine et le bandeau
+        // disparaît de lui-même (2026-12-12).
+        if (!cancelled) setState((s) => (s.status === "authenticated" ? { ...s, accessToken, offline: false } : s));
       } catch (err) {
         // Le serveur a explicitement rejeté le cookie de refresh (révoqué,
         // expiré) : la session est réellement terminée. Une simple panne
         // réseau passagère (pas une `ApiError`) ne doit jamais déconnecter
         // qui que ce soit — le prochain tick réessaiera.
         if (!cancelled && err instanceof ApiError) {
-          setState({ user: null, tenant: null, accessToken: null, status: "unauthenticated" });
+          setState({ user: null, tenant: null, accessToken: null, status: "unauthenticated", offline: false });
+          clearOfflineSession();
         }
       } finally {
         refreshing = false;
@@ -164,6 +203,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
 
     const intervalId = setInterval(silentlyRefresh, 10 * 60 * 1000);
+    // Retour du réseau : on ne fait pas attendre l'utilisateur jusqu'au prochain tick de dix
+    // minutes pour retrouver une session pleine — c'est le moment où il veut synchroniser sa file.
+    window.addEventListener("online", silentlyRefresh);
     function onVisibilityChange() {
       if (document.visibilityState === "visible") silentlyRefresh();
     }
@@ -172,6 +214,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return () => {
       cancelled = true;
       clearInterval(intervalId);
+      window.removeEventListener("online", silentlyRefresh);
       document.removeEventListener("visibilitychange", onVisibilityChange);
     };
   }, [state.status]);
@@ -185,7 +228,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         body: JSON.stringify({ phone, password }),
       },
     );
-    setState({ user: res.user, tenant: res.tenant, accessToken: res.accessToken, status: "authenticated" });
+    setState({ user: res.user, tenant: res.tenant, accessToken: res.accessToken, status: "authenticated", offline: false });
+    saveOfflineSession(res.user, res.tenant);
   }, []);
 
   const loginEmployee = React.useCallback(
@@ -198,7 +242,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           body: JSON.stringify({ identifier, password }),
         },
       );
-      setState({ user: res.user, tenant: res.tenant, accessToken: res.accessToken, status: "authenticated" });
+      setState({ user: res.user, tenant: res.tenant, accessToken: res.accessToken, status: "authenticated", offline: false });
+    saveOfflineSession(res.user, res.tenant);
     },
     [],
   );
@@ -220,7 +265,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         body: JSON.stringify({ email, code }),
       },
     );
-    setState({ user: res.user, tenant: res.tenant, accessToken: res.accessToken, status: "authenticated" });
+    setState({ user: res.user, tenant: res.tenant, accessToken: res.accessToken, status: "authenticated", offline: false });
+    saveOfflineSession(res.user, res.tenant);
   }, []);
 
   const resendVerificationCode = React.useCallback(async (email: string) => {
@@ -233,7 +279,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const logout = React.useCallback(async () => {
     await apiFetch("/api/auth/logout", { method: "POST" }).catch(() => {});
-    setState({ user: null, tenant: null, accessToken: null, status: "unauthenticated" });
+    setState({ user: null, tenant: null, accessToken: null, status: "unauthenticated", offline: false });
+    // L'identité mémorisée pour le hors-ligne part avec le reste : se déconnecter doit vraiment
+    // déconnecter, y compris sans réseau.
+    clearOfflineSession();
     // Poste potentiellement partagé entre employés : le cache hors-ligne
     // (étape 11) ne doit jamais rester consultable par la session suivante.
     // L'appelant (EspaceSidebar) est responsable d'avertir si des actions de

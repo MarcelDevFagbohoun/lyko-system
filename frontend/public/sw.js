@@ -14,7 +14,7 @@
  * second service worker) : un seul SW peut contrôler une portée donnée —
  * en créer un second désenregistrerait celui-ci.
  */
-const VERSION = "v0.1.0";
+const VERSION = "v0.2.0";
 const SHELL_CACHE = `aim-shell-${VERSION}`;
 const ASSET_CACHE = `aim-assets-${VERSION}`;
 
@@ -70,6 +70,30 @@ self.addEventListener("fetch", (event) => {
           const cached = await caches.match(request);
           return cached || caches.match("/offline.html");
         }),
+    );
+    return;
+  }
+
+  // Fragments de navigation Next (App Router) : réseau d'abord, repli sur le cache.
+  //
+  // Cliquer sur un lien ne recharge pas la page — Next va chercher un fragment `?_rsc=` auprès du
+  // serveur. Ces requêtes ne sont pas des navigations au sens du navigateur, donc le bloc
+  // ci-dessus ne les voyait pas : hors ligne, l'application restait figée sur la page ouverte et
+  // tout clic échouait. Constaté le 2026-12-12 — « le hors-ligne ne marche pas ».
+  //
+  // Réseau d'abord : en ligne, on ne sert jamais une page périmée. Hors ligne, les pages déjà
+  // visitées redeviennent accessibles.
+  if (url.searchParams.has("_rsc")) {
+    event.respondWith(
+      fetch(request)
+        .then((res) => {
+          if (res.ok) {
+            const copy = res.clone();
+            caches.open(SHELL_CACHE).then((c) => c.put(request, copy));
+          }
+          return res;
+        })
+        .catch(async () => (await caches.match(request)) || caches.match("/offline.html")),
     );
     return;
   }

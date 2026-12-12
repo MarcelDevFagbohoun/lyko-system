@@ -1,42 +1,100 @@
 /**
- * Chiffrement du cache hors-ligne (audit sécurité, étape 49/50) — AES-GCM
- * 256 bits via l'API Web Crypto native (aucune dépendance).
+ * Chiffrement du cache hors-ligne — AES-GCM 256 bits via l'API Web Crypto native (aucune
+ * dépendance).
  *
- * Choix explicite de l'utilisateur sur la gestion de la clé, entre deux
- * options présentées : clé dans `localStorage` (persistante mais lisible par
- * tout JS de la même origine) OU clé UNIQUEMENT en mémoire (protection plus
- * forte contre une extraction brute des fichiers du navigateur — appareil
- * volé, copie forensique du profil — mais perdue à tout rechargement de la
- * page, pas seulement à la fermeture de l'onglet). L'utilisateur a choisi la
- * seconde option EN CONNAISSANCE DE CAUSE : la clé ne touche jamais le
- * disque (ni `localStorage`, ni `sessionStorage`, ni IndexedDB), donc toute
- * donnée déjà chiffrée avec une clé précédente devient définitivement
- * illisible dès qu'une nouvelle clé est générée — en particulier la file de
- * mutations en attente (`mutationQueue`, paiements/plaintes pas encore
- * synchronisés) : un paiement mis en file puis un rechargement de page AVANT
- * le retour du réseau fait perdre ce paiement pour de bon. Seul le cache de
- * LECTURE (`getCache`) est sans conséquence réelle en cas de perte (il ne
- * fait que réafficher une page déjà visitée hors-ligne — une entrée illisible
- * est simplement traitée comme absente, voir `db.ts`).
+ * HISTORIQUE DE LA DÉCISION, parce qu'elle a changé et que le compromis doit rester lisible.
+ *
+ * À l'audit de sécurité (étape 49/50), deux options ont été présentées à l'utilisateur : clé
+ * persistée sur l'appareil, ou clé uniquement en mémoire. Il avait choisi la mémoire, pour que la
+ * clé ne touche jamais le disque — protection contre une copie brute du profil du navigateur,
+ * appareil volé ou analyse forensique.
+ *
+ * Conséquence constatée en production le 2026-12-12 : « le hors-ligne ne marche pas ». Et pour
+ * cause — une nouvelle clé était générée à CHAQUE chargement de page, donc tout le cache devenait
+ * illisible à la réouverture de l'application. Or ouvrir l'application sans réseau, c'est
+ * exactement un chargement de page. Le hors-ligne ne pouvait fonctionner que dans un onglet resté
+ * ouvert sans interruption, et un paiement mis en file puis suivi d'un rechargement était perdu
+ * pour de bon.
+ *
+ * Mis devant ce constat, l'utilisateur a tranché dans l'autre sens le 2026-12-12 : la clé est
+ * désormais PERSISTÉE dans `localStorage`. Ce que cela coûte, en toutes lettres : quiconque accède
+ * au profil du navigateur de l'appareil — vol, poste partagé non verrouillé, copie du disque —
+ * peut déchiffrer le cache des pages déjà consultées. Ce que cela permet : le hors-ligne
+ * fonctionne réellement sur le terrain, et une saisie mise en file survit à un rechargement.
+ *
+ * Trois garde-fous conservés :
+ * - la clé est effacée à la déconnexion, en même temps que le cache (poste partagé) ;
+ * - elle n'est jamais envoyée au serveur, ni incluse dans une sauvegarde applicative ;
+ * - une clé illisible ou corrompue est remplacée en silence, le cache étant alors traité comme
+ *   absent plutôt que comme une erreur.
  */
 
 let sessionKey: CryptoKey | null = null;
 let sessionKeyPromise: Promise<CryptoKey> | null = null;
 
+const KEY_STORAGE = "lyko-offline-key";
+
 function isWebCryptoAvailable() {
   return typeof crypto !== "undefined" && !!crypto.subtle;
 }
 
-/** Génère la clé de cette session UNE SEULE FOIS (au premier besoin), jamais persistée. */
+/** `localStorage` peut lever (navigation privée stricte, stockage refusé) : jamais fatal ici. */
+function readStoredKey(): string | null {
+  try {
+    return localStorage.getItem(KEY_STORAGE);
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredKey(raw: string): void {
+  try {
+    localStorage.setItem(KEY_STORAGE, raw);
+  } catch {
+    // Stockage indisponible : on retombe sur le comportement d'avant — clé en mémoire seule,
+    // donc cache perdu au rechargement. Dégradé, mais jamais une erreur pour l'utilisateur.
+  }
+}
+
+async function importKey(raw: string): Promise<CryptoKey> {
+  return crypto.subtle.importKey("raw", base64ToBuf(raw), { name: "AES-GCM" }, true, [
+    "encrypt",
+    "decrypt",
+  ]);
+}
+
+/**
+ * Charge la clé depuis l'appareil, ou en crée une au premier besoin.
+ *
+ * `extractable: true` est indispensable pour pouvoir l'exporter et la relire au chargement
+ * suivant — c'est le prix du choix de persistance, pas un oubli.
+ */
 function getOrCreateKey(): Promise<CryptoKey> {
   if (sessionKey) return Promise.resolve(sessionKey);
   if (sessionKeyPromise) return sessionKeyPromise;
-  sessionKeyPromise = crypto.subtle
-    .generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"])
-    .then((key) => {
-      sessionKey = key;
-      return key;
-    });
+
+  sessionKeyPromise = (async () => {
+    const stored = readStoredKey();
+    if (stored) {
+      try {
+        const key = await importKey(stored);
+        sessionKey = key;
+        return key;
+      } catch {
+        // Clé corrompue : on en refait une. Le cache chiffré avec l'ancienne devient illisible,
+        // donc traité comme absent — sans conséquence pour l'utilisateur.
+      }
+    }
+    const key = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, true, [
+      "encrypt",
+      "decrypt",
+    ]);
+    const exported = await crypto.subtle.exportKey("raw", key);
+    writeStoredKey(bufToBase64(exported));
+    sessionKey = key;
+    return key;
+  })();
+
   return sessionKeyPromise;
 }
 
@@ -63,6 +121,13 @@ function base64ToBuf(b64: string): ArrayBuffer {
 export function resetSessionKey(): void {
   sessionKey = null;
   sessionKeyPromise = null;
+  // La clé est maintenant sur l'appareil : l'effacer fait partie de la déconnexion, sans quoi le
+  // cache de l'employé précédent resterait déchiffrable par le suivant sur un poste partagé.
+  try {
+    localStorage.removeItem(KEY_STORAGE);
+  } catch {
+    // Stockage indisponible : rien à effacer.
+  }
 }
 
 export type EncryptedPayload = { iv: string; data: string };
@@ -78,9 +143,8 @@ export async function encryptValue(value: unknown): Promise<EncryptedPayload> {
 }
 
 /**
- * Déchiffre une valeur. Renvoie `undefined` (jamais ne lève) si la clé de
- * cette session ne correspond pas à celle utilisée pour chiffrer — le cas
- * normal après un rechargement de page, la clé précédente est perdue.
+ * Déchiffre une valeur. Renvoie `undefined` (jamais ne lève) si la clé ne correspond pas à celle
+ * qui a servi à chiffrer — après une déconnexion, ou si la clé stockée a été effacée.
  */
 export async function decryptValue<T = unknown>(payload: EncryptedPayload): Promise<T | undefined> {
   if (!isWebCryptoAvailable()) return undefined;

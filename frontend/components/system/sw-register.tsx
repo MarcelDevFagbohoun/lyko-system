@@ -12,13 +12,23 @@ export function ServiceWorkerRegister() {
     if (process.env.NODE_ENV !== "production") return;
     if (!("serviceWorker" in navigator)) return;
 
-    const onLoad = () => {
+    const register = () => {
       navigator.serviceWorker.register("/sw.js").catch((err) => {
         console.warn("Échec d'enregistrement du service worker", err);
       });
     };
-    window.addEventListener("load", onLoad);
-    return () => window.removeEventListener("load", onLoad);
+
+    // `load` est très souvent DÉJÀ passé quand React exécute ses effets : s'abonner à l'événement
+    // sans vérifier l'état courant revenait à attendre un train déjà parti. Le service worker
+    // n'était donc jamais enregistré, et l'application ne pouvait pas s'ouvrir hors réseau —
+    // cause principale du « le hors-ligne ne marche pas » constaté le 2026-12-12. Vérifié dans un
+    // vrai navigateur : `document.readyState` valait « complete » à ce moment-là.
+    if (document.readyState === "complete") {
+      register();
+      return;
+    }
+    window.addEventListener("load", register);
+    return () => window.removeEventListener("load", register);
   }, []);
 
   return null;

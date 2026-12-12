@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { LogOut } from "lucide-react";
 import { useAuth } from "@/lib/auth/auth-context";
 import { EspaceSidebar } from "@/components/espace/espace-sidebar";
+import { OfflineBanner } from "@/components/system/offline-banner";
 import { CardToneProvider } from "@/components/ui/card";
 import { SubscriptionGate } from "@/components/billing/subscription-gate";
 import { ASSISTANT_ENABLED } from "@/lib/features";
@@ -49,7 +50,14 @@ export default function EspaceLayout({ children }: { children: React.ReactNode }
   // (`entitlements.enforceActiveSubscription`), quel que soit son rôle. L'écran n'a donc rien à
   // vérifier de son côté.
   React.useEffect(() => {
-    if (status !== "authenticated" || !accessToken) return;
+    if (status !== "authenticated") return;
+    // Session restaurée hors ligne : il n'y a pas de jeton, donc rien à demander au serveur. Sans
+    // ce cas, `firstPlanPending` restait indéfini pour toujours et le layout rendait la div vide
+    // ci-dessous — l'application s'ouvrait sur un écran blanc hors réseau (constaté le
+    // 2026-12-12, vérifié dans un navigateur). On ne bloque pas : un abonnement ne se paie pas
+    // sans réseau, et au retour le serveur refuse de toute façon tous les appels en 402 s'il a
+    // expiré (`entitlements.enforceActiveSubscription`).
+    if (!accessToken) { setFirstPlanPending(false); return; }
     if (user?.role !== "dg") { setFirstPlanPending(false); return; }
     fetchSubscription(accessToken)
       .then((s) => setFirstPlanPending(s.enforced && (s.status === "pending_payment" || s.status === "none")))
@@ -94,6 +102,10 @@ export default function EspaceLayout({ children }: { children: React.ReactNode }
     <div className="min-h-screen bg-canvas">
       <EspaceSidebar />
       <main key={pathname} className={cn("animate-page-in", status === "authenticated" && "lg:pl-sidebar")}>
+        {/* Dire l'état avant tout le reste : sans ce bandeau, l'application paraît normale en
+            affichant des données figées, et un encaissement semble enregistré alors qu'il attend
+            dans la file (2026-12-12). */}
+        <OfflineBanner />
         {/* Filet de la couleur du cadre : dit d'un coup d'œil dans quelle rubrique du menu l'on se trouve. */}
         {status === "authenticated" && <div aria-hidden className={cn("h-1 w-full", cadre.solid)} />}
         <CardToneProvider tone={cadre.tone}>
