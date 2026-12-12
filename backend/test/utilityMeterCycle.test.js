@@ -392,7 +392,7 @@ test('portée agent — un compteur hors portefeuille reste invisible (404, jama
   const { parent } = await buildManagedTree();
   const [other] = await pool.query(
     "INSERT INTO users (tenant_id, role, first_name, last_name, phone, password_hash) VALUES (:t, 'agent', 'Agent', 'Autre', :phone, 'x')",
-    { t: fx.tenantId, phone: `09${Math.floor(Math.random() * 100000000)}` },
+    { t: fx.tenantId, phone: `09${String(Math.floor(Math.random() * 100000000)).padStart(8, '0')}` },
   );
   await rejectsWith(
     cycle.recordInvoice(fx.tenantId, fx.dgId, other.insertId, parent.id, { periodMonth: month, amount: 1000 }),

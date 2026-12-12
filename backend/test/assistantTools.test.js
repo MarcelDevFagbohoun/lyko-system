@@ -34,7 +34,7 @@ before(async () => {
   // « Biens gérés » de l'assistant est EXACTEMENT celle des écrans (jamais plus large).
   const [agent] = await pool.query(
     "INSERT INTO users (tenant_id, role, first_name, last_name, phone, password_hash) VALUES (:t, 'agent', 'Agent', 'Restreint', :phone, 'x')",
-    { t: fx.tenantId, phone: `06${Math.floor(Math.random() * 100000000)}` },
+    { t: fx.tenantId, phone: `06${String(Math.floor(Math.random() * 100000000)).padStart(8, '0')}` },
   );
   scopedAgentId = agent.insertId;
 
@@ -52,7 +52,7 @@ before(async () => {
 
   const [renter] = await pool.query(
     "INSERT INTO renters (tenant_id, first_name, last_name, phone, created_by) VALUES (:t, 'Scopé', 'Test', :phone, :by)",
-    { t: fx.tenantId, phone: `07${Math.floor(Math.random() * 100000000)}`, by: fx.dgId },
+    { t: fx.tenantId, phone: `07${String(Math.floor(Math.random() * 100000000)).padStart(8, '0')}`, by: fx.dgId },
   );
   scopedRenterId = renter.insertId;
 
@@ -72,7 +72,7 @@ before(async () => {
   );
   const [unpaidRenter] = await pool.query(
     "INSERT INTO renters (tenant_id, first_name, last_name, phone, created_by) VALUES (:t, 'Jamais', 'Payé', :phone, :by)",
-    { t: fx.tenantId, phone: `08${Math.floor(Math.random() * 100000000)}`, by: fx.dgId },
+    { t: fx.tenantId, phone: `08${String(Math.floor(Math.random() * 100000000)).padStart(8, '0')}`, by: fx.dgId },
   );
   unpaidRenterName = 'Jamais Payé';
   const [unpaidLease] = await pool.query(

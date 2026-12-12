@@ -57,14 +57,14 @@ async function makeDg(tenantId, label) {
   const hash = await hashPassword(PASSWORD);
   const [r] = await pool.query(
     "INSERT INTO users (tenant_id, role, first_name, last_name, phone, email, password_hash) VALUES (:t, 'dg', :l, 'Dg', :phone, :email, :hash)",
-    { t: tenantId, l: label, phone: `07${Math.floor(Math.random() * 100000000)}`, email: `${label.toLowerCase()}${Date.now()}@example.test`, hash },
+    { t: tenantId, l: label, phone: `07${String(Math.floor(Math.random() * 100000000)).padStart(8, '0')}`, email: `${label.toLowerCase()}${Date.now()}@example.test`, hash },
   );
   return r.insertId;
 }
 async function makeEmployee(tenantId, name) {
   const [r] = await pool.query(
     "INSERT INTO users (tenant_id, role, first_name, last_name, phone, password_hash) VALUES (:t, 'agent', :n, 'Staff', :phone, 'x')",
-    { t: tenantId, n: name, phone: `05${Math.floor(Math.random() * 100000000)}` },
+    { t: tenantId, n: name, phone: `05${String(Math.floor(Math.random() * 100000000)).padStart(8, '0')}` },
   );
   return r.insertId;
 }

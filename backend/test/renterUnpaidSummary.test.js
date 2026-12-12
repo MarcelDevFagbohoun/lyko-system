@@ -93,7 +93,7 @@ test('GET /api/renters/:id — une charge réglée d\'un AUTRE bail n\'entre jam
   // les impayés du premier locataire.
   const [renter2] = await pool.query(
     "INSERT INTO renters (tenant_id, first_name, last_name, phone, created_by) VALUES (:t, 'Autre', 'Locataire', :phone, :by)",
-    { t: fx.tenantId, phone: `04${Math.floor(Math.random() * 100000000)}`, by: fx.dgId },
+    { t: fx.tenantId, phone: `04${String(Math.floor(Math.random() * 100000000)).padStart(8, '0')}`, by: fx.dgId },
   );
   const [unit2] = await pool.query(
     "INSERT INTO property_units (tenant_id, property_id, code, designation, status, monthly_rent, created_by) VALUES (:t, :p, 'U2', 'studio', 'loue', 50000, :by)",

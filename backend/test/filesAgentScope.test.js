@@ -37,12 +37,12 @@ before(async () => {
 
   const [u1] = await pool.query(
     "INSERT INTO users (tenant_id, role, first_name, last_name, phone, password_hash) VALUES (:t, 'agent', 'Agent', 'A', :p, 'x')",
-    { t: fx.tenantId, p: `04${Math.floor(Math.random() * 100000000)}` },
+    { t: fx.tenantId, p: `04${String(Math.floor(Math.random() * 100000000)).padStart(8, '0')}` },
   );
   agentA = u1.insertId;
   const [u2] = await pool.query(
     "INSERT INTO users (tenant_id, role, first_name, last_name, phone, password_hash) VALUES (:t, 'agent', 'Agent', 'B', :p, 'x')",
-    { t: fx.tenantId, p: `04${Math.floor(Math.random() * 100000000)}` },
+    { t: fx.tenantId, p: `04${String(Math.floor(Math.random() * 100000000)).padStart(8, '0')}` },
   );
   agentB = u2.insertId;
 
@@ -66,7 +66,7 @@ before(async () => {
   unitB = u.insertId;
   const [r] = await pool.query(
     "INSERT INTO renters (tenant_id, first_name, last_name, phone, created_by) VALUES (:t, 'Locataire', 'B', :ph, :by)",
-    { t: fx.tenantId, ph: `05${Math.floor(Math.random() * 100000000)}`, by: fx.dgId },
+    { t: fx.tenantId, ph: `05${String(Math.floor(Math.random() * 100000000)).padStart(8, '0')}`, by: fx.dgId },
   );
   const [l] = await pool.query(
     "INSERT INTO leases (tenant_id, renter_id, unit_id, start_date, monthly_rent, rent_due_day, deposit_amount, status, created_by) VALUES (:t, :r, :u, '2026-01-01', 50000, 5, 50000, 'active', :by)",
@@ -131,7 +131,7 @@ test('le DG (accès complet) voit tous les Biens ; un agent sans portefeuille at
 
   const [u3] = await pool.query(
     "INSERT INTO users (tenant_id, role, first_name, last_name, phone, password_hash) VALUES (:t, 'agent', 'Agent', 'Libre', :p, 'x')",
-    { t: fx.tenantId, p: `04${Math.floor(Math.random() * 100000000)}` },
+    { t: fx.tenantId, p: `04${String(Math.floor(Math.random() * 100000000)).padStart(8, '0')}` },
   );
   assert.equal((await get(`tenants/${fx.tenantId}/properties/${fx.propertyId}/photo-a.png`, u3.insertId, 'agent')).status, 200);
 });

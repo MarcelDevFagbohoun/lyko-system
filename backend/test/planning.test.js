@@ -13,7 +13,7 @@ const tok = (id, role, tenantId = fx.tenantId) => ({ Authorization: `Bearer ${si
 const call = (who, role, method, url, body) => fetch(`${base}/api/planning${url}`, { method, headers: tok(who, role), body: body ? JSON.stringify(body) : undefined });
 const mk = async (tenantId, role, first) => (await pool.query(
   "INSERT INTO users (tenant_id, role, first_name, last_name, phone, password_hash) VALUES (:t, :r, :f, 'Test', :p, 'x')",
-  { t: tenantId, r: role, f: first, p: `04${Math.floor(Math.random() * 100000000)}` },
+  { t: tenantId, r: role, f: first, p: `04${String(Math.floor(Math.random() * 100000000)).padStart(8, '0')}` },
 ))[0].insertId;
 
 before(async () => {

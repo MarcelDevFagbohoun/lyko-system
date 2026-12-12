@@ -88,7 +88,7 @@ async function addSecondUnit(fx, code = 'U2') {
   );
   const [renter] = await pool.query(
     "INSERT INTO renters (tenant_id, first_name, last_name, phone, created_by) VALUES (:t, 'Second', :ln, :phone, :by)",
-    { t: fx.tenantId, ln: `Loc${code}`, phone: `07${Math.floor(Math.random() * 100000000)}`, by: fx.dgId },
+    { t: fx.tenantId, ln: `Loc${code}`, phone: `07${String(Math.floor(Math.random() * 100000000)).padStart(8, '0')}`, by: fx.dgId },
   );
   const [lease] = await pool.query(
     "INSERT INTO leases (tenant_id, renter_id, unit_id, start_date, monthly_rent, rent_due_day, deposit_amount, status, created_by) VALUES (:t, :r, :u, '2026-01-01', 50000, 5, 0, 'active', :by)",

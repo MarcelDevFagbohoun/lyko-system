@@ -88,7 +88,7 @@ before(async () => {
   secondUnitId = u.insertId;
   const [r] = await pool.query(
     "INSERT INTO renters (tenant_id, first_name, last_name, phone, created_by) VALUES (:t, 'Locataire', 'Deux', :ph, :by)",
-    { t: fx.tenantId, ph: `05${Math.floor(Math.random() * 100000000)}`, by: fx.dgId },
+    { t: fx.tenantId, ph: `05${String(Math.floor(Math.random() * 100000000)).padStart(8, '0')}`, by: fx.dgId },
   );
   const [l] = await pool.query(
     `INSERT INTO leases (tenant_id, renter_id, unit_id, start_date, monthly_rent, rent_due_day, deposit_amount, status, created_by)
@@ -425,7 +425,7 @@ test('portée agent — une clôture hors portefeuille est invisible (404, jamai
   const { parent } = await buildTree();
   const [other] = await pool.query(
     "INSERT INTO users (tenant_id, role, first_name, last_name, phone, password_hash) VALUES (:t, 'agent', 'Agent', 'Autre', :phone, 'x')",
-    { t: fx.tenantId, phone: `07${Math.floor(Math.random() * 100000000)}` },
+    { t: fx.tenantId, phone: `07${String(Math.floor(Math.random() * 100000000)).padStart(8, '0')}` },
   );
   await rejectsWith(settlement.previewSettlement(fx.tenantId, other.insertId, parent.id, month), /Bien introuvable/, 404);
   await pool.query('DELETE FROM users WHERE id = :id', { id: other.insertId });

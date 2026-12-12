@@ -85,7 +85,7 @@ before(async () => {
   secondUnitId = u.insertId;
   const [r] = await pool.query(
     "INSERT INTO renters (tenant_id, first_name, last_name, phone, created_by) VALUES (:t, 'Reca', 'Deux', :ph, :by)",
-    { t: fx.tenantId, ph: `06${Math.floor(Math.random() * 100000000)}`, by: fx.dgId },
+    { t: fx.tenantId, ph: `06${String(Math.floor(Math.random() * 100000000)).padStart(8, '0')}`, by: fx.dgId },
   );
   const [l] = await pool.query(
     `INSERT INTO leases (tenant_id, renter_id, unit_id, start_date, monthly_rent, rent_due_day, deposit_amount, status, created_by)
@@ -349,7 +349,7 @@ test('portée agent — un bien hors portefeuille n’entre dans aucun total', a
   await cycle.recordInvoice(fx.tenantId, fx.dgId, null, parent.id, { periodMonth: month, amount: 35000 });
   const [other] = await pool.query(
     "INSERT INTO users (tenant_id, role, first_name, last_name, phone, password_hash) VALUES (:t, 'agent', 'Agent', 'Autre', :phone, 'x')",
-    { t: fx.tenantId, phone: `04${Math.floor(Math.random() * 100000000)}` },
+    { t: fx.tenantId, phone: `04${String(Math.floor(Math.random() * 100000000)).padStart(8, '0')}` },
   );
   const scoped = await recap.getMonthlyRecap(fx.tenantId, other.insertId, month);
   assert.equal(scoped.properties.length, 0);

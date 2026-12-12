@@ -33,7 +33,7 @@ before(async () => {
 
   const [agent] = await pool.query(
     "INSERT INTO users (tenant_id, role, first_name, last_name, phone, password_hash) VALUES (:t, 'agent', 'Agent', 'Test', :phone, 'x')",
-    { t: fx.tenantId, phone: `05${Math.floor(Math.random() * 100000000)}` },
+    { t: fx.tenantId, phone: `05${String(Math.floor(Math.random() * 100000000)).padStart(8, '0')}` },
   );
   agentId = agent.insertId;
 

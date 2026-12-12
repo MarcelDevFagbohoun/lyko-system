@@ -66,7 +66,7 @@ function installClient(makeStream = () => fakeStream()) {
 async function makeUser(tenantId, role, permissions = [], status = 'active') {
   const [r] = await pool.query(
     "INSERT INTO users (tenant_id, role, first_name, last_name, phone, password_hash, status) VALUES (:t, :role, 'Awa', 'Kpakpo', :phone, 'x', :status)",
-    { t: tenantId, role, phone: `05${Math.floor(Math.random() * 100000000)}`, status },
+    { t: tenantId, role, phone: `05${String(Math.floor(Math.random() * 100000000)).padStart(8, '0')}`, status },
   );
   for (const key of permissions) {
     await pool.query('INSERT INTO user_permissions (user_id, permission_key) VALUES (:u, :k)', { u: r.insertId, k: key });

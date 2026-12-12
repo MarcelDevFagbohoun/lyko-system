@@ -44,7 +44,7 @@ const jsonHeaders = (id, tenantId, role) => ({ ...bearer(id, tenantId, role), 'C
 async function makeUser(tenantId, role, permissions = []) {
   const [r] = await pool.query(
     "INSERT INTO users (tenant_id, role, first_name, last_name, phone, password_hash) VALUES (:t, :role, 'Awa', 'Kpakpo', :phone, 'x')",
-    { t: tenantId, role, phone: `05${Math.floor(Math.random() * 100000000)}` },
+    { t: tenantId, role, phone: `05${String(Math.floor(Math.random() * 100000000)).padStart(8, '0')}` },
   );
   for (const key of permissions) {
     await pool.query('INSERT INTO user_permissions (user_id, permission_key) VALUES (:u, :k)', { u: r.insertId, k: key });

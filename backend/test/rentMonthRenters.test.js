@@ -73,7 +73,7 @@ test('GET /api/accounting/rent-month/:month/renters — une ligne par locataire 
 test('GET /api/accounting/rent-month/:month/renters — plusieurs locataires, triés du plus préoccupant au moins préoccupant', async () => {
   const [renter2] = await pool.query(
     "INSERT INTO renters (tenant_id, first_name, last_name, phone, created_by) VALUES (:tenantId, 'Deuxième', 'Locataire', :phone, :by)",
-    { tenantId: fx.tenantId, phone: `04${Math.floor(Math.random() * 100000000)}`, by: fx.dgId },
+    { tenantId: fx.tenantId, phone: `04${String(Math.floor(Math.random() * 100000000)).padStart(8, '0')}`, by: fx.dgId },
   );
   const [unit2] = await pool.query(
     "INSERT INTO property_units (tenant_id, property_id, code, designation, status, monthly_rent, created_by) VALUES (:tenantId, :propertyId, 'U2', 'studio', 'loue', 40000, :by)",

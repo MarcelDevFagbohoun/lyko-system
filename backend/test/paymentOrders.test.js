@@ -60,7 +60,7 @@ async function makeDg(tenantId, label) {
   const hash = await hashPassword(PASSWORD);
   const [r] = await pool.query(
     "INSERT INTO users (tenant_id, role, first_name, last_name, phone, email, password_hash) VALUES (:t, 'dg', :l, 'Dg', :phone, :email, :hash)",
-    { t: tenantId, l: label, phone: `07${Math.floor(Math.random() * 100000000)}`, email: `${label.toLowerCase()}${Date.now()}@example.test`, hash },
+    { t: tenantId, l: label, phone: `07${String(Math.floor(Math.random() * 100000000)).padStart(8, '0')}`, email: `${label.toLowerCase()}${Date.now()}@example.test`, hash },
   );
   return r.insertId;
 }
@@ -82,7 +82,7 @@ before(async () => {
   await enable(B.tenantId);
   const [r] = await pool.query(
     "INSERT INTO users (tenant_id, role, first_name, last_name, phone, password_hash) VALUES (:t, 'comptable', 'Awa', 'Kpakpo', :phone, 'x')",
-    { t: A.tenantId, phone: `06${Math.floor(Math.random() * 100000000)}` },
+    { t: A.tenantId, phone: `06${String(Math.floor(Math.random() * 100000000)).padStart(8, '0')}` },
   );
   comptableId = r.insertId;
   // L'historique des paiements se lit désormais par permission (plus par rôle « comptable »).
@@ -455,7 +455,7 @@ test('charges payées : reçu téléchargeable par le locataire (portail), e-mai
   assert.equal(pdf.headers.get('content-type'), 'application/pdf');
 
   // Un autre locataire (autre cabinet) ne peut pas lire ce reçu, même en devinant l'identifiant.
-  const [r2] = await pool.query("INSERT INTO renters (tenant_id, first_name, last_name, phone, created_by) VALUES (:t, 'Autre', 'Loc', :p, :by)", { t: B.tenantId, p: `04${Math.floor(Math.random() * 100000000)}`, by: B.dgId });
+  const [r2] = await pool.query("INSERT INTO renters (tenant_id, first_name, last_name, phone, created_by) VALUES (:t, 'Autre', 'Loc', :p, :by)", { t: B.tenantId, p: `04${String(Math.floor(Math.random() * 100000000)).padStart(8, '0')}`, by: B.dgId });
   const [bu] = await pool.query("INSERT INTO properties (tenant_id, code, owner_id, address, created_by) VALUES (:t, 'B1', :o, 'x', :by)", { t: B.tenantId, o: B.ownerId, by: B.dgId });
   const [un] = await pool.query("INSERT INTO property_units (tenant_id, property_id, code, designation, status, monthly_rent, created_by) VALUES (:t, :p, 'U9', 'studio', 'loue', 1000, :by)", { t: B.tenantId, p: bu.insertId, by: B.dgId });
   await pool.query("INSERT INTO leases (tenant_id, renter_id, unit_id, start_date, monthly_rent, rent_due_day, deposit_amount, status, created_by) VALUES (:t, :r, :u, '2026-01-01', 1000, 5, 0, 'active', :by)", { t: B.tenantId, r: r2.insertId, u: un.insertId, by: B.dgId });

@@ -28,7 +28,7 @@ async function insertActiveLease(fx, { unitCode, depositAmount, monthlyRent = 40
   );
   const [renter] = await pool.query(
     "INSERT INTO renters (tenant_id, first_name, last_name, phone, created_by) VALUES (:t, 'Sortie', :lastName, :phone, :by)",
-    { t: fx.tenantId, lastName: `Arrears${renterSuffix}`, phone: `08${Math.floor(Math.random() * 100000000)}`, by: fx.dgId },
+    { t: fx.tenantId, lastName: `Arrears${renterSuffix}`, phone: `08${String(Math.floor(Math.random() * 100000000)).padStart(8, '0')}`, by: fx.dgId },
   );
   const [lease] = await pool.query(
     `INSERT INTO leases (tenant_id, renter_id, unit_id, start_date, created_at, monthly_rent, rent_due_day, deposit_amount, status, created_by)

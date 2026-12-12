@@ -23,7 +23,7 @@ before(async () => {
   fx = await createBareFixture();
   const [r] = await pool.query(
     "INSERT INTO users (tenant_id, role, first_name, last_name, phone, password_hash) VALUES (:t, 'comptable', 'Awa', 'Kpakpo', :phone, 'x')",
-    { t: fx.tenantId, phone: `06${Math.floor(Math.random() * 100000000)}` },
+    { t: fx.tenantId, phone: `06${String(Math.floor(Math.random() * 100000000)).padStart(8, '0')}` },
   );
   comptableId = r.insertId;
   server = createApp().listen(0);
@@ -267,7 +267,7 @@ test('POST /api/payslips — comptabilité avancée active : écriture GL `salai
   try {
     const [r] = await pool.query(
       "INSERT INTO users (tenant_id, role, first_name, last_name, phone, password_hash) VALUES (:t, 'agent', 'Fifi', 'Dossou', :phone, 'x')",
-      { t: glFx.tenantId, phone: `07${Math.floor(Math.random() * 100000000)}` },
+      { t: glFx.tenantId, phone: `07${String(Math.floor(Math.random() * 100000000)).padStart(8, '0')}` },
     );
     const agentId = r.insertId;
 

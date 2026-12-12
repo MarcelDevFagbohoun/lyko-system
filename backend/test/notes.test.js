@@ -131,7 +131,7 @@ test('le carnet suit la permission de la fiche qu’il accompagne', async () => 
   const [u] = await pool.query(
     `INSERT INTO users (tenant_id, role, first_name, last_name, phone, password_hash)
      VALUES (:t, 'agent', 'Agent', 'SansDroit', :p, 'x')`,
-    { t: fx.tenantId, p: `07${Math.floor(Math.random() * 100000000)}` },
+    { t: fx.tenantId, p: `07${String(Math.floor(Math.random() * 100000000)).padStart(8, '0')}` },
   );
   const agentId = u.insertId;
   const agentHdr = () => ({
@@ -169,7 +169,7 @@ test('une note appartient à qui l’a écrite : un collègue ne la corrige ni n
   const [u] = await pool.query(
     `INSERT INTO users (tenant_id, role, first_name, last_name, phone, password_hash)
      VALUES (:t, 'agent', 'Collègue', 'Autre', :p, 'x')`,
-    { t: fx.tenantId, p: `06${Math.floor(Math.random() * 100000000)}` },
+    { t: fx.tenantId, p: `06${String(Math.floor(Math.random() * 100000000)).padStart(8, '0')}` },
   );
   await pool.query(
     "INSERT INTO user_permissions (user_id, permission_key) VALUES (:id, 'locataires')",

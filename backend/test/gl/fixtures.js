@@ -18,13 +18,13 @@ const { seed } = require('../../src/db/seedGeneralLedger');
 async function createBareFixture() {
   const [t] = await pool.query(
     'INSERT INTO tenants (company_name, rccm, ifu, contact_phone) VALUES (:name, :rccm, :ifu, :phone)',
-    { name: `GL Test ${Date.now()}`, rccm: 'RCCM-TEST', ifu: 'IFU-TEST', phone: `01${Math.floor(Math.random() * 100000000)}` },
+    { name: `GL Test ${Date.now()}`, rccm: 'RCCM-TEST', ifu: 'IFU-TEST', phone: `01${String(Math.floor(Math.random() * 100000000)).padStart(8, '0')}` },
   );
   const tenantId = t.insertId;
 
   const [dg] = await pool.query(
     "INSERT INTO users (tenant_id, role, first_name, last_name, phone, password_hash) VALUES (:tenantId, 'dg', 'DG', 'Test', :phone, 'x')",
-    { tenantId, phone: `02${Math.floor(Math.random() * 100000000)}` },
+    { tenantId, phone: `02${String(Math.floor(Math.random() * 100000000)).padStart(8, '0')}` },
   );
   const dgId = dg.insertId;
 
@@ -57,7 +57,7 @@ async function createBareFixture() {
 
   const [renter] = await pool.query(
     "INSERT INTO renters (tenant_id, first_name, last_name, phone, created_by) VALUES (:tenantId, 'Locataire', 'Test', :phone, :by)",
-    { tenantId, phone: `03${Math.floor(Math.random() * 100000000)}`, by: dgId },
+    { tenantId, phone: `03${String(Math.floor(Math.random() * 100000000)).padStart(8, '0')}`, by: dgId },
   );
   const renterId = renter.insertId;
 

@@ -121,7 +121,7 @@ test('POST /incomes — idempotence : même clé, une seule entrée', async () =
 test('POST /incomes — sans permission comptabilité : 403 ; sans jeton : 401', async () => {
   const [u] = await pool.query(
     "INSERT INTO users (tenant_id, role, first_name, last_name, phone, password_hash) VALUES (:t, 'agent', 'A', 'B', :p, 'x')",
-    { t: fx.tenantId, p: `04${Math.floor(Math.random() * 100000000)}` },
+    { t: fx.tenantId, p: `04${String(Math.floor(Math.random() * 100000000)).padStart(8, '0')}` },
   );
   const res = await fetch(`${baseUrl}/api/accounting/incomes`, {
     method: 'POST',

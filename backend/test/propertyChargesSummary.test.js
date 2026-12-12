@@ -39,7 +39,7 @@ before(async () => {
   );
   const [renter] = await pool.query(
     "INSERT INTO renters (tenant_id, first_name, last_name, phone, created_by) VALUES (:tenantId, 'Autre', 'Locataire', :phone, :by)",
-    { tenantId: fx.tenantId, phone: `04${Math.floor(Math.random() * 100000000)}`, by: fx.dgId },
+    { tenantId: fx.tenantId, phone: `04${String(Math.floor(Math.random() * 100000000)).padStart(8, '0')}`, by: fx.dgId },
   );
   const [lease] = await pool.query(
     "INSERT INTO leases (tenant_id, renter_id, unit_id, start_date, monthly_rent, rent_due_day, deposit_amount, status, created_by) VALUES (:tenantId, :renterId, :unitId, '2026-01-01', 50000, 5, 50000, 'active', :by)",

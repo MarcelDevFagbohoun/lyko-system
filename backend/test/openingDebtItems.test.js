@@ -59,7 +59,7 @@ test('création d\'un locataire avec un détail d\'impayés par type + mois : le
     body: JSON.stringify({
       firstName: 'Ancien',
       lastName: 'Locataire',
-      phone: `07${Math.floor(Math.random() * 100000000)}`,
+      phone: `07${String(Math.floor(Math.random() * 100000000)).padStart(8, '0')}`,
       unitId: unit2Id,
       monthlyRent: 50000,
       startDate: '2026-01-01',
@@ -93,7 +93,7 @@ test('un mois hors des 12 derniers mois est refusé (400)', async () => {
     body: JSON.stringify({
       firstName: 'Autre',
       lastName: 'Locataire',
-      phone: `07${Math.floor(Math.random() * 100000000)}`,
+      phone: `07${String(Math.floor(Math.random() * 100000000)).padStart(8, '0')}`,
       unitId: unit2Id,
       monthlyRent: 50000,
       startDate: '2026-01-01',

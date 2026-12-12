@@ -75,7 +75,7 @@ before(async () => {
   secondUnitId = unit.insertId;
   const [renter] = await pool.query(
     "INSERT INTO renters (tenant_id, first_name, last_name, phone, created_by) VALUES (:t, 'Second', 'Test', :phone, :by)",
-    { t: fx.tenantId, phone: `07${Math.floor(Math.random() * 100000000)}`, by: fx.dgId },
+    { t: fx.tenantId, phone: `07${String(Math.floor(Math.random() * 100000000)).padStart(8, '0')}`, by: fx.dgId },
   );
   secondRenterId = renter.insertId;
   const [lease] = await pool.query(

@@ -261,7 +261,7 @@ test('un comptable sans droit sur les loyers ne voit ni n’encaisse que les cha
 
   const [u] = await pool.query(
     "INSERT INTO users (tenant_id, role, first_name, last_name, phone, password_hash) VALUES (:t, 'comptable', 'Compta', 'Test', :p, 'x')",
-    { t: fx.tenantId, p: `09${Math.floor(Math.random() * 100000000)}` },
+    { t: fx.tenantId, p: `09${String(Math.floor(Math.random() * 100000000)).padStart(8, '0')}` },
   );
   await pool.query(
     "INSERT INTO user_permissions (user_id, permission_key) VALUES (:id, 'charges_enregistrer')",

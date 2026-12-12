@@ -271,7 +271,7 @@ test('runUtilityAlertsJob — une seule notification DG par jour, uniquement s\'
 
   // Aucune alerte (tenant sans relevé ni charge) : aucune notification.
   const [t2] = await pool.query("INSERT INTO tenants (company_name, rccm, ifu, contact_phone) VALUES ('Vide', 'R', 'I', '0100000000')");
-  await pool.query("INSERT INTO users (tenant_id, first_name, last_name, phone, password_hash, role) VALUES (:t, 'D', 'G', :phone, 'x', 'dg')", { t: t2.insertId, phone: `05${Math.floor(Math.random() * 100000000)}` });
+  await pool.query("INSERT INTO users (tenant_id, first_name, last_name, phone, password_hash, role) VALUES (:t, 'D', 'G', :phone, 'x', 'dg')", { t: t2.insertId, phone: `05${String(Math.floor(Math.random() * 100000000)).padStart(8, '0')}` });
   await runUtilityAlertsJob({ tenantIds: [t2.insertId], today: '2026-11-10' });
   const [none] = await pool.query("SELECT id FROM gl_notifications WHERE tenant_id = :t", { t: t2.insertId });
   assert.equal(none.length, 0);

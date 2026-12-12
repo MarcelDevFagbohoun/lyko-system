@@ -13,7 +13,7 @@ const tok = (id, role, tenantId = fx.tenantId) => ({ Authorization: `Bearer ${si
 const J = { 'Content-Type': 'application/json' };
 const mkUser = async (tenantId, role, first) => (await pool.query(
   "INSERT INTO users (tenant_id, role, first_name, last_name, phone, password_hash) VALUES (:t, :r, :f, 'Test', :p, 'x')",
-  { t: tenantId, r: role, f: first, p: `03${Math.floor(Math.random() * 100000000)}` },
+  { t: tenantId, r: role, f: first, p: `03${String(Math.floor(Math.random() * 100000000)).padStart(8, '0')}` },
 ))[0].insertId;
 const send = (from, role, to, text) => fetch(`${base}/api/chat/conversations/${to}/messages`, {
   method: 'POST', headers: { ...tok(from, role), ...J }, body: JSON.stringify({ body: text }),

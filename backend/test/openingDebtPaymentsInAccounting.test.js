@@ -80,7 +80,7 @@ test('un règlement de poste (type + mois) apparaît avec son détail', async ()
 test('un agent sans la permission « comptabilite » ne peut pas accéder à ce registre (403)', async () => {
   const [agent] = await pool.query(
     "INSERT INTO users (tenant_id, role, first_name, last_name, phone, password_hash) VALUES (:t, 'agent', 'Agent', 'Test', :phone, 'x')",
-    { t: fx.tenantId, phone: `06${Math.floor(Math.random() * 100000000)}` },
+    { t: fx.tenantId, phone: `06${String(Math.floor(Math.random() * 100000000)).padStart(8, '0')}` },
   );
   const r = await fetch(`${base}/api/accounting/opening-debt-payments?from=2026-11-01&to=2026-11-30`, { headers: hdr(agent.insertId, 'agent') });
   assert.equal(r.status, 403);

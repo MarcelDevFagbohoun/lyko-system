@@ -180,7 +180,7 @@ test('getOwnersWithoutCommissionRate — signale un propriétaire avec des loyer
   );
   const [renter] = await pool.query(
     "INSERT INTO renters (tenant_id, first_name, last_name, phone, created_by) VALUES (:t, 'Sans', 'Taux', :phone, :by)",
-    { t: fx.tenantId, phone: `07${Math.floor(Math.random() * 100000000)}`, by: fx.dgId },
+    { t: fx.tenantId, phone: `07${String(Math.floor(Math.random() * 100000000)).padStart(8, '0')}`, by: fx.dgId },
   );
   const [lease] = await pool.query(
     "INSERT INTO leases (tenant_id, renter_id, unit_id, start_date, monthly_rent, rent_due_day, deposit_amount, status, created_by) VALUES (:t, :r, :u, '2026-04-01', 45000, 5, 0, 'active', :by)",
@@ -234,7 +234,7 @@ test('assertPayoutWithinBalance — rejette un reversement qui dépasse le solde
   );
   const [renter] = await pool.query(
     "INSERT INTO renters (tenant_id, first_name, last_name, phone, created_by) VALUES (:t, 'A2', 'Test', :phone, :by)",
-    { t: fx.tenantId, phone: `08${Math.floor(Math.random() * 100000000)}`, by: fx.dgId },
+    { t: fx.tenantId, phone: `08${String(Math.floor(Math.random() * 100000000)).padStart(8, '0')}`, by: fx.dgId },
   );
   const [lease] = await pool.query(
     "INSERT INTO leases (tenant_id, renter_id, unit_id, start_date, monthly_rent, rent_due_day, deposit_amount, status, created_by) VALUES (:t, :r, :u, '2026-05-01', 50000, 5, 0, 'active', :by)",
@@ -291,7 +291,7 @@ test('assertPayoutWithinBalance — verrou + vérification DANS la transaction :
   );
   const [renter] = await pool.query(
     "INSERT INTO renters (tenant_id, first_name, last_name, phone, created_by) VALUES (:t, 'Conc', 'Test', :phone, :by)",
-    { t: fx.tenantId, phone: `09${Math.floor(Math.random() * 100000000)}`, by: fx.dgId },
+    { t: fx.tenantId, phone: `09${String(Math.floor(Math.random() * 100000000)).padStart(8, '0')}`, by: fx.dgId },
   );
   const [lease] = await pool.query(
     "INSERT INTO leases (tenant_id, renter_id, unit_id, start_date, monthly_rent, rent_due_day, deposit_amount, status, created_by) VALUES (:t, :r, :u, '2026-05-01', 50000, 5, 0, 'active', :by)",
@@ -377,7 +377,7 @@ test("getEscrowBalances — la dette initiale réglée ET le prorata d'entrée c
 test("getEscrowBalances — un bail sans rien de réglé (prorata='aucun') n'ajoute strictement rien", async () => {
   const [renter] = await pool.query(
     "INSERT INTO renters (tenant_id, first_name, last_name, phone, created_by) VALUES (:t, 'Sans', 'Prorata', :phone, :by)",
-    { t: fx.tenantId, phone: `09${Math.floor(Math.random() * 100000000)}`, by: fx.dgId },
+    { t: fx.tenantId, phone: `09${String(Math.floor(Math.random() * 100000000)).padStart(8, '0')}`, by: fx.dgId },
   );
   const [lease] = await pool.query(
     "INSERT INTO leases (tenant_id, renter_id, unit_id, start_date, monthly_rent, rent_due_day, deposit_amount, status, created_by, entry_proration, entry_prorata_amount, entry_prorata_days) VALUES (:t, :r, :u, '2026-09-25', 60000, 5, 0, 'active', :by, 'aucun', 0, 10)",
@@ -444,7 +444,7 @@ test("getCabinetRevenue — commission sommée sur TOUS les propriétaires + fra
   );
   const [renterB] = await pool.query(
     "INSERT INTO renters (tenant_id, first_name, last_name, phone, created_by) VALUES (:t, 'Cabinet', 'Test B', :phone, :by)",
-    { t: fx.tenantId, phone: `06${Math.floor(Math.random() * 100000000)}`, by: fx.dgId },
+    { t: fx.tenantId, phone: `06${String(Math.floor(Math.random() * 100000000)).padStart(8, '0')}`, by: fx.dgId },
   );
   const [leaseB] = await pool.query(
     "INSERT INTO leases (tenant_id, renter_id, unit_id, start_date, monthly_rent, rent_due_day, deposit_amount, status, created_by) VALUES (:t, :r, :u, '2026-06-01', 50000, 5, 0, 'active', :by)",
@@ -638,7 +638,7 @@ test(
       );
       const [renter2] = await pool.query(
         "INSERT INTO renters (tenant_id, first_name, last_name, phone, created_by) VALUES (:t, 'Locataire', 'Deux', :phone, :by)",
-        { t: iso.tenantId, phone: `04${Math.floor(Math.random() * 100000000)}`, by: iso.dgId },
+        { t: iso.tenantId, phone: `04${String(Math.floor(Math.random() * 100000000)).padStart(8, '0')}`, by: iso.dgId },
       );
       const [lease2] = await pool.query(
         "INSERT INTO leases (tenant_id, renter_id, unit_id, start_date, monthly_rent, rent_due_day, deposit_amount, status, created_by) VALUES (:t, :r, :u, '2026-01-01', 33333, 5, 33333, 'active', :by)",
